@@ -1,1 +1,28 @@
-tables_path /u/kpala/git_repos/paper/test_chain/models/BQSSampler/tables
+tables_path  /u/kpala/git_repos/paper/test_chain/tables/BQSSampler
+
+# charge sector
+charge_label BSQ
+
+use_B true
+use_Q true
+use_S true
+
+# T grid
+T_min 0.10
+T_max 0.30
+T_pts 51
+
+# muB grid
+muB_min -2.0
+muB_max 2.0
+muB_pts 31
+
+# muQ grid
+muQ_min -2.0
+muQ_max 2.0
+muQ_pts 31
+
+# muS grid
+muS_min -2.0
+muS_max 2.0
+muS_pts 31

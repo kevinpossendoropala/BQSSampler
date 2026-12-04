@@ -31,10 +31,10 @@ static std::vector<double> linspace(double a, double b, int n) {
 struct RowOut_GRAD {
     double T, muB, muQ, muS;
 
-    // bulk sector 
+    // bulk sector
     double A_T, A_E, A_b, A_q, A_s;
 
-    // diffusion sector 
+    // diffusion sector
     double CV_bb, CV_bq, CV_bs, CV_qq, CV_qs, CV_ss;
     double CQ_b, CQ_q, CQ_s;
 };
@@ -48,8 +48,23 @@ struct RowOut_CE {
     double M11_bb, M11_bq, M11_bs, M11_qq, M11_qs, M11_ss;
 };
 
-// ----------------- generic 3x3 inverse (clear + works for symmetric too) -----------------
-static inline bool invert_3x3(const double A[3][3], double Ainv[3][3], double& det, double eps = 1e-30) {
+// ----------------- 3x3 inverse over the enabled charges -----------------
+// A disabled charge has a zero row and column in A (its charge is 0 for every species):
+// a 1 on its diagonal makes A invertible, and its row and column of Ainv are set back to 0.
+// Fails if |det| <= 1e-12 x (product of the enabled diagonal entries): A is singular, or
+// so close to it (low T, large |mu|) that the inverse would be roundoff. For these
+// symmetric positive matrices det / (diagonal product) lies in (0, 1] whatever the units
+// and sizes of the charge directions, which differ by many decades.
+static bool invert_3x3(const double A_in[3][3], double Ainv[3][3], const bool use[3]) {
+    double A[3][3], diag = 1.0;
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+            A[i][j] = A_in[i][j];
+    for (int i = 0; i < 3; ++i) {
+        if (use[i]) diag *= std::abs(A[i][i]);
+        else A[i][i] = 1.0;
+    }
+
     const double c00 =  A[1][1]*A[2][2] - A[1][2]*A[2][1];
     const double c01 = -(A[1][0]*A[2][2] - A[1][2]*A[2][0]);
     const double c02 =  A[1][0]*A[2][1] - A[1][1]*A[2][0];
@@ -62,9 +77,9 @@ static inline bool invert_3x3(const double A[3][3], double Ainv[3][3], double& d
     const double c21 = -(A[0][0]*A[1][2] - A[0][2]*A[1][0]);
     const double c22 =  A[0][0]*A[1][1] - A[0][1]*A[1][0];
 
-    det = A[0][0]*c00 + A[0][1]*c01 + A[0][2]*c02;
+    const double det = A[0][0]*c00 + A[0][1]*c01 + A[0][2]*c02;
 
-    if (std::abs(det) < eps) {
+    if (!(std::abs(det) > 1e-12 * diag)) {   // also rejects NaN
         for (int i = 0; i < 3; ++i)
             for (int j = 0; j < 3; ++j)
                 Ainv[i][j] = 0.0;
@@ -77,6 +92,9 @@ static inline bool invert_3x3(const double A[3][3], double Ainv[3][3], double& d
     Ainv[1][0] = c01 * invdet;  Ainv[1][1] = c11 * invdet;  Ainv[1][2] = c21 * invdet;
     Ainv[2][0] = c02 * invdet;  Ainv[2][1] = c12 * invdet;  Ainv[2][2] = c22 * invdet;
 
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+            if (!use[i] || !use[j]) Ainv[i][j] = 0.0;
     return true;
 }
 
@@ -98,6 +116,10 @@ int main(int argc, char** argv) {
     Settings config(argv[1]);
     const std::string tables_path = config.get_string("tables_path");
 
+    // Charges (0 = B, 1 = Q, 2 = S): a disabled charge is set to 0 for every species.
+    const std::string label = config.get_string("charge_label");
+    const bool use[3] = {config.get_bool("use_B"), config.get_bool("use_Q"), config.get_bool("use_S")};
+
     ParticleSystem particle_system;
     particle_system.read_particle_list(tables_path + "/pdg.dat");
     std::cout << "Particle list read. nparticles=" << particle_system.nparticles << "\n";
@@ -111,16 +133,11 @@ int main(int argc, char** argv) {
     integrator.load_integration_tables(tables_path + "/gauss_laguerre_a5.dat", "laguerre", 5);
     integrator.load_integration_tables(tables_path + "/gauss_laguerre_a6.dat", "laguerre", 6);
 
-    // ----------------- 4D grid declared in code -----------------
-    const double T_min   = 0.10,  T_max   = 0.30;  const int T_pts   = 51;
-    const double muB_min = -2.0, muB_max = 2.0;  const int muB_pts = 31;
-    const double muQ_min = -2.0, muQ_max = 2.0;  const int muQ_pts = 31;
-    const double muS_min = -2.0, muS_max = 2.0;  const int muS_pts = 31;
-
-    const auto T_grid   = linspace(T_min,   T_max,   T_pts);
-    const auto muB_grid = linspace(muB_min, muB_max, muB_pts);
-    const auto muQ_grid = linspace(muQ_min, muQ_max, muQ_pts);
-    const auto muS_grid = linspace(muS_min, muS_max, muS_pts);
+    // ----------------- 4D grid from config -----------------
+    const auto T_grid   = linspace(config.get_double("T_min"),   config.get_double("T_max"),   config.get_int("T_pts"));
+    const auto muB_grid = linspace(config.get_double("muB_min"), config.get_double("muB_max"), config.get_int("muB_pts"));
+    const auto muQ_grid = linspace(config.get_double("muQ_min"), config.get_double("muQ_max"), config.get_int("muQ_pts"));
+    const auto muS_grid = linspace(config.get_double("muS_min"), config.get_double("muS_max"), config.get_int("muS_pts"));
 
     const long long nT  = (long long)T_grid.size();
     const long long nB  = (long long)muB_grid.size();
@@ -133,8 +150,9 @@ int main(int argc, char** argv) {
 
     std::vector<RowOut_GRAD> rows_grad((size_t)total);
     std::vector<RowOut_CE>   rows_ce((size_t)total);
+    long long n_bulk_fail = 0, n_diff_fail = 0;   // grid points whose coefficients are left 0
 
-#pragma omp parallel for schedule(dynamic)
+#pragma omp parallel for schedule(dynamic) reduction(+ : n_bulk_fail, n_diff_fail)
     for (long long idx = 0; idx < total; ++idx) {
 
         // unravel idx -> (iB,iQ,iS,iT)
@@ -184,7 +202,7 @@ int main(int argc, char** argv) {
             p.sign    = particle_system.theta[ip];
             p.spin_degeneracy = particle_system.spin_degeneracy[ip];
 
-            const double charge_vec[3] = { p.baryon, p.charge, p.strange };
+            const double charge_vec[3] = { use[0] ? p.baryon : 0.0, use[1] ? p.charge : 0.0, use[2] ? p.strange : 0.0 };
             const double m2 = m * m;
 
             const double j40 = J_kq<4,0>(integrator, p);
@@ -233,8 +251,8 @@ int main(int argc, char** argv) {
         double bulk_A_charge[3] = {0.0, 0.0, 0.0};
 
         double M20_inv[3][3] = {{0.0}};
-        double detM20 = 0.0;
-        const bool okM20 = invert_3x3(M20, M20_inv, detM20);
+        const bool okM20 = invert_3x3(M20, M20_inv, use);
+        bool ok_bulk = false;
 
         if (okM20) {
             const double N30_Minv_N30 = scalar_contraction (N30, M20_inv, N30);
@@ -249,7 +267,9 @@ int main(int argc, char** argv) {
 
             const double Delta = X*Y - U*W;
 
-            if (std::abs(Delta) > 0.0) {
+            // Delta is a difference of two products: compare it to their size, not to 0.
+            if (std::abs(Delta) > 1e-12 * std::max(std::abs(X*Y), std::abs(U*W))) {
+                ok_bulk = true;
                 bulk_A_T = -(U / Delta);
                 bulk_A_E = +(X / Delta);
 
@@ -264,6 +284,7 @@ int main(int argc, char** argv) {
                 }
             }
         }
+        if (!ok_bulk) ++n_bulk_fail;
 
         // ---------------- DIFFUSION coefficients (divided by V_b^mu) ----------------
         // Build K = M21 - (1/J41) N31 N31^T, invert it, then:
@@ -283,8 +304,8 @@ int main(int argc, char** argv) {
             }
 
             double K_inv[3][3] = {{0.0}};
-            double detK = 0.0;
-            const bool okK = invert_3x3(K, K_inv, detK);
+            const bool okK = invert_3x3(K, K_inv, use);
+            if (!okK) ++n_diff_fail;
 
             if (okK) {
                 // CV = -K_inv
@@ -319,9 +340,9 @@ int main(int argc, char** argv) {
 
     // ---------- write GRAD output ----------
     {
-        std::ofstream out("grad_coeffs.dat");
+        std::ofstream out("grad_coeffs_" + label + ".dat");
         out << std::setprecision(16);
-        out << "# "  << nB << " " << nQ << " " << nS << " "<< nT << " " << total << "\n";   
+        out << "# "  << nB << " " << nQ << " " << nS << " "<< nT << " " << total << "\n";
 
 
         for (long long idx = 0; idx < total; ++idx) {
@@ -337,10 +358,10 @@ int main(int argc, char** argv) {
 
     // ---------- write CE output ----------
     {
-        std::ofstream out("ce_moments.dat");
+        std::ofstream out("ce_moments_" + label + ".dat");
         out << std::setprecision(16);
-        out << "# "  << nB << " " << nQ << " " << nS << " "<< nT << " " << total << "\n";        
-        //out << "#T muB muQ muS  "
+        out << "# "  << nB << " " << nQ << " " << nS << " "<< nT << " " << total << "\n";
+        //out << "#muB muQ muS T  "
         //       "J30 J32  N20_b N20_q N20_s  "
         //       "M10_bb M10_bq M10_bs M10_qq M10_qs M10_ss  "
         //       "M11_bb M11_bq M11_bs M11_qq M11_qs M11_ss\n";
@@ -358,6 +379,9 @@ int main(int argc, char** argv) {
         }
     }
 
-    std::cout << "Done. Wrote grad_coeffs.dat and ce_moments.dat\n";
+    std::cout << "Coefficients set to 0 where the solve failed (of " << total << " grid points): Grad bulk "
+              << n_bulk_fail << ", Grad diffusion " << n_diff_fail << "\n";
+    std::cout << "Done. Wrote grad_coeffs_" << label << ".dat and ce_moments_" << label << ".dat\n";
+
     return 0;
 }

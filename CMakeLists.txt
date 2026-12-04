@@ -18,8 +18,14 @@ if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT AND DEFINED ENV{CONDA_PREFIX})
     message(STATUS "CMAKE_INSTALL_PREFIX defaulted to active conda env: ${CMAKE_INSTALL_PREFIX}")
 endif()
 
-# Compiler optimizations for performance
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3 -march=native -ffast-math -pipe -Wall -Wextra -pedantic")
+# Compiler optimizations for performance.
+# NOTE: -ffast-math was intentionally removed. It implies -ffinite-math-only, which
+# lets the compiler assume operands are never NaN/Inf and silently defeats the
+# sampler's guards: the Bose denominators (exp(x)+sign<=0), the mass-shell sqrt, and
+# the sin(theta)=sqrt(1-costheta^2) clamp. -funsafe-math-optimizations can also
+# perturb the rejection-sampling weights. -fno-math-errno keeps math calls errno-free
+# (most of the vectorization benefit) without breaking IEEE NaN/Inf handling.
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3 -march=native -fno-math-errno -pipe -Wall -Wextra -pedantic")
 
 # Link-time optimization via CMake's IPO machinery instead of a bare -flto in
 # CMAKE_CXX_FLAGS. This makes CMake archive static libraries with the compiler's

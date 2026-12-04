@@ -22,7 +22,6 @@ add_executable(build_df_coeff
   "${SRC_DIR}/particle_system.cpp"
   "${SRC_DIR}/settings.cpp"
   "${SRC_DIR}/tables.cpp"
-  "${SRC_DIR}/tools.cpp"
 
   # Add more here ONLY if the linker complains you need them:
   # "${SRC_DIR}/surface.cpp"

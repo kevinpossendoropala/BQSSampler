@@ -35,7 +35,6 @@ set(CORE_SOURCES
   ${SRC_DIR}/particle.cpp
   ${SRC_DIR}/numerical_integrator.cpp
   ${SRC_DIR}/settings.cpp
-  ${SRC_DIR}/tools.cpp
   ${SRC_DIR}/tables.cpp
   ${SRC_DIR}/sampler.cpp
 )

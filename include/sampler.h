@@ -13,7 +13,6 @@
 #include "particle.h"
 #include "particle_system.h"
 #include "lrf.h"
-#include "tools.h"
 #include "tables.h"
 #include "settings.h"
 #include "deltaf_corrections.h"

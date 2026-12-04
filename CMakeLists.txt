@@ -47,7 +47,6 @@ set(CORE_SOURCES
     src/surface.cpp
     src/sampler.cpp
     src/numerical_integrator.cpp
-    src/tools.cpp
     src/tables.cpp
     src/settings.cpp
 )

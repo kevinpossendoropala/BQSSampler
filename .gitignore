@@ -1,3 +1,11 @@
-build
-build/*
-.vscode
+# build trees
+build/
+build*/
+.vscode/
+
+# editor / notebook droppings and ad-hoc backups
+.ipynb_checkpoints/
+*.bak*
+
+# generated tables too large for git (split parts of grad_coeffs are tracked instead)
+tables/grad_coeffs.dat

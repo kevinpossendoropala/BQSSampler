@@ -34,7 +34,6 @@ else()
     message(WARNING "IPO/LTO not supported, building without it: ${ipo_error}")
 endif()
 
-option(BQSSAMPLER_BUILD_EXAMPLES "Build example programs" ON)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
@@ -67,15 +66,8 @@ target_link_libraries(sampler_core PUBLIC m)
 # CLI executable (unchanged behavior)
 # -----------------------------
 add_executable(particlizer src/main.cpp)
-target_link_libraries(particlizer PRIVATE sampler_core)
 
-# -----------------------------
-# Example / verification driver
-# -----------------------------
-if(BQSSAMPLER_BUILD_EXAMPLES)
-    add_executable(sample_one_cell examples/sample_one_cell.cpp)
-    target_link_libraries(sample_one_cell PRIVATE sampler_core)
-endif()
+target_link_libraries(particlizer PRIVATE sampler_core)
 
 # -----------------------------
 # Install rules

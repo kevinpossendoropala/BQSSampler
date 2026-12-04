@@ -1,5 +1,5 @@
 # Surface parameters
-mode ccakev1
+mode ccakev2
 coordinate_system hyperbolic
 dimension 2
 use_mub true
@@ -7,15 +7,28 @@ use_mus true
 use_muq true
 
 # Sampling parameters
-samples 5000
+samples 10000
 sampling_method regular
-delta_f_shear false
+delta_f_shear true
+delta_f_bulk true
+delta_f_diffusion true
+normalize_deltaf true
+force_temperature false
+eos_column true
 
 # Numerical parameters
 seed -1
 y_max 5
 
 # File paths
-input_file /projects/bbkr/kpala/run_paper/CCAKE/event_23/freeze_out_e/sbvfreezeout_ev0.dat
-output_file /work/hdd/beqi/kpala/conv/output_particles_aa.dat
-tables_path /u/kpala/git_repos/particlizer/tables
+output_file /taiga/illinois/eng/physics/jnorhos/kpala/test_sampling/output_pions_all.dat
+input_file /u/kpala/git_repos/CCAKE/build/test_sampler/freeze_out.dat
+tables_path /u/kpala/git_repos/paper/test_chain/models/BQSSampler/tables
+
+# Negative Cooper-Frye contributions (p.dSigma < 0): opt-in diagnostic written
+# to a separate file in the same format as output_file. True spectrum = output - negative.
+sample_negative true
+negative_output_file /taiga/illinois/eng/physics/jnorhos/kpala/test_sampling/output_pions_negative.dat
+
+# Position smearing (fm) - small delta added to particle positions to avoid overlap
+position_smearing 0.001

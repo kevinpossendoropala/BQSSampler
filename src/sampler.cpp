@@ -265,7 +265,7 @@ void Sampler::sample_momentum(const ThermalParams& params, double pLRF[4], std::
     double E = Ebar * T;
     double p = pbar * T;
     phi = phi_over_2pi * 2.0 * M_PI;          // azimuthal angle
-    double sintheta = sqrt(1.0  -  costheta * costheta);    // sin(theta)
+    double sintheta = sqrt(std::max(0.0, 1.0  -  costheta * costheta));    // sin(theta); clamp guards costheta rounding just past +/-1 (avoids NaN)
     double px_lrf = p * sintheta * cos(phi);
     double py_lrf = p * sintheta * sin(phi);
     double pz_lrf = p * costheta;

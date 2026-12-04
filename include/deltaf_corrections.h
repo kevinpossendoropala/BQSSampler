@@ -75,7 +75,8 @@ inline double df_bulk(
     // correction (consistent with the diffusion guard). Endpoints are kept in-bounds.
     if (T < 0.1 || T > 0.3 ||
         std::abs(mub) > 2.0 || std::abs(muq) > 2.0 || std::abs(mus) > 2.0) {
-        std::cout << "Warning: (T, muB, muQ, muS) out of bounds for bulk delta-f table; skipping bulk correction." << std::endl;
+        // Out of table grid: fall back to no correction. (No print here — this is
+        // called per sampled particle, so a warning would flood stdout.)
         return 0.0;
     }
     double A_T = table.interpolate(mub,muq,mus,T, 0);
@@ -119,7 +120,8 @@ inline double df_diffusion(
     // correction. Endpoints are kept in-bounds.
     if (T < 0.1 || T > 0.3 ||
         std::abs(muB) > 2.0 || std::abs(muQ) > 2.0 || std::abs(muS) > 2.0) {
-        std::cout << "Warning: (T, muB, muQ, muS) out of bounds for diff delta-f table; skipping diffusion correction." << std::endl;
+        // Out of table grid: fall back to no correction. (No print here — this is
+        // called per sampled particle, so a warning would flood stdout.)
         return 0.0;
     }
 

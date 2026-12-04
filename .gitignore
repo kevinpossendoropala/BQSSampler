@@ -9,3 +9,4 @@ build*/
 
 # generated tables too large for git (split parts of grad_coeffs are tracked instead)
 tables/grad_coeffs.dat
+tables/ce_coeffs.dat

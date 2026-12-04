@@ -39,9 +39,19 @@ struct RowOut_GRAD {
     double CQ_b, CQ_q, CQ_s;
 };
 
+// Chapman-Enskog (RTA, first order) bulk delta-f, per unit Pi:
+//   delta f = f0 f0~ Pi [ C_m m^2/E + C_E E + sum_q C_q b_q ],  E = u.p
+// from delta f = -(tau_R/E) p^mu d_mu f0 with the ideal-hydro D beta = X theta, D alpha_q = Y_q theta:
+//   [ J30   -N20^T ] [X]   [ beta J31 ]   (= e+P)
+//   [ N20   -M10   ] [Y] = [ beta N21 ]   (= n_q)
+// and tau_R theta = -Pi / beta_Pi, beta_Pi fixed by Landau matching Pi = (1/3) Int dK |p|^2 delta f:
+//   beta_Pi = -[ (X - beta/3) J31 + (beta/3) A11 - Y.N21 ],  A11 = sum_species m^2 J11
+//   C_E = -(X - beta/3)/beta_Pi,  C_m = -(beta/3)/beta_Pi,  C_q = Y_q/beta_Pi.
+// mu = 0 check: X = beta c_s^2, beta_Pi = (5/3) beta J42 - c_s^2 (e+P)  (the standard RTA result).
 struct RowOut_CE {
     double T, muB, muQ, muS;
 
+    double C_m, C_E, C_b, C_q, C_s;   // bulk coefficients above (the sampler reads these)
     double J30, J32;
     double N20_b, N20_q, N20_s;
     double M10_bb, M10_bq, M10_bs, M10_qq, M10_qs, M10_ss;
@@ -150,9 +160,9 @@ int main(int argc, char** argv) {
 
     std::vector<RowOut_GRAD> rows_grad((size_t)total);
     std::vector<RowOut_CE>   rows_ce((size_t)total);
-    long long n_bulk_fail = 0, n_diff_fail = 0;   // grid points whose coefficients are left 0
+    long long n_bulk_fail = 0, n_diff_fail = 0, n_cebulk_fail = 0;   // grid points whose coefficients are left 0
 
-#pragma omp parallel for schedule(dynamic) reduction(+ : n_bulk_fail, n_diff_fail)
+#pragma omp parallel for schedule(dynamic) reduction(+ : n_bulk_fail, n_diff_fail, n_cebulk_fail)
     for (long long idx = 0; idx < total; ++idx) {
 
         // unravel idx -> (iB,iQ,iS,iT)
@@ -182,6 +192,8 @@ int main(int argc, char** argv) {
 
         // CE
         double J30 = 0.0, J32 = 0.0;
+        double J31 = 0.0, A11 = 0.0;          // CE bulk: e+P = beta J31, A11 = sum m^2 J11
+        double N21[3] = {0.0, 0.0, 0.0};      // CE bulk: n_q = beta N21_q
         double N20[3] = {0.0, 0.0, 0.0};
         double M10[3][3] = {{0.0}};
         double M11[3][3] = {{0.0}};
@@ -220,6 +232,9 @@ int main(int argc, char** argv) {
 
             J30 += j30;
             J32 += j32;
+            J31 += j31;
+            A11 += m2 * j11;
+            for (int a = 0; a < 3; ++a) N21[a] += charge_vec[a] * j21;
 
             A20 += m2 * j20;
             A22 += m2 * j21;
@@ -322,6 +337,37 @@ int main(int argc, char** argv) {
             }
         }
 
+        // ---------------- CHAPMAN-ENSKOG bulk coefficients (divided by Pi) ----------------
+        // Solve the system above: its first row gives X = (beta J31 + N20.Y) / J30, and then
+        //   G Y = beta (J31/J30 N20 - N21),  G = M10 - (1/J30) N20 N20^T
+        double ce_Cm = 0.0, ce_CE = 0.0, ce_Cq[3] = {0.0, 0.0, 0.0};
+        {
+            const double beta = 1.0 / T;
+            double G[3][3], rhs[3];
+            for (int a = 0; a < 3; ++a) {
+                for (int b = 0; b < 3; ++b) G[a][b] = M10[a][b] - N20[a] * N20[b] / J30;
+                rhs[a] = beta * (J31 / J30 * N20[a] - N21[a]);
+            }
+
+            double G_inv[3][3] = {{0.0}};
+            bool ok = invert_3x3(G, G_inv, use);
+            if (ok) {
+                double Y[3] = {0.0, 0.0, 0.0}, N20Y = 0.0, YN21 = 0.0;
+                for (int a = 0; a < 3; ++a) {
+                    for (int b = 0; b < 3; ++b) Y[a] += G_inv[a][b] * rhs[b];
+                    N20Y += N20[a] * Y[a];
+                    YN21 += Y[a] * N21[a];
+                }
+                const double X = (beta * J31 + N20Y) / J30;
+                const double bPi = -((X - beta / 3.0) * J31 + (beta / 3.0) * A11 - YN21);
+                if (std::isfinite(bPi) && bPi > 0.0) {
+                    ce_CE = -(X - beta / 3.0) / bPi;
+                    ce_Cm = -(beta / 3.0) / bPi;
+                    for (int a = 0; a < 3; ++a) ce_Cq[a] = Y[a] / bPi;
+                } else ok = false;
+            }
+            if (!ok) ++n_cebulk_fail;
+        }
         rows_grad[(size_t)idx] = RowOut_GRAD{
             T, muB, muQ, muS,
             bulk_A_T, bulk_A_E, bulk_A_charge[0], bulk_A_charge[1], bulk_A_charge[2],
@@ -331,6 +377,7 @@ int main(int argc, char** argv) {
 
         rows_ce[(size_t)idx] = RowOut_CE{
             T, muB, muQ, muS,
+            ce_Cm, ce_CE, ce_Cq[0], ce_Cq[1], ce_Cq[2],
             J30, J32,
             N20[0], N20[1], N20[2],
             M10[0][0], M10[0][1], M10[0][2], M10[1][1], M10[1][2], M10[2][2],
@@ -356,12 +403,13 @@ int main(int argc, char** argv) {
         }
     }
 
-    // ---------- write CE output ----------
+    // ---------- write CE output (sampler: delta_f_bulk_form ce) ----------
     {
-        std::ofstream out("ce_moments_" + label + ".dat");
+        std::ofstream out("ce_coeffs_" + label + ".dat");
         out << std::setprecision(16);
         out << "# "  << nB << " " << nQ << " " << nS << " "<< nT << " " << total << "\n";
         //out << "#muB muQ muS T  "
+        //       "C_m C_E C_b C_q C_s  "
         //       "J30 J32  N20_b N20_q N20_s  "
         //       "M10_bb M10_bq M10_bs M10_qq M10_qs M10_ss  "
         //       "M11_bb M11_bq M11_bs M11_qq M11_qs M11_ss\n";
@@ -369,6 +417,7 @@ int main(int argc, char** argv) {
         for (long long idx = 0; idx < total; ++idx) {
             const auto& r = rows_ce[(size_t)idx];
             out << r.muB << " " << r.muQ << " " << r.muS << " " << r.T << " "
+                << r.C_m << " " << r.C_E << " " << r.C_b << " " << r.C_q << " " << r.C_s << " "
                 << r.J30 << " " << r.J32 << " "
                 << r.N20_b << " " << r.N20_q << " " << r.N20_s << " "
                 << r.M10_bb << " " << r.M10_bq << " " << r.M10_bs << " "
@@ -380,8 +429,8 @@ int main(int argc, char** argv) {
     }
 
     std::cout << "Coefficients set to 0 where the solve failed (of " << total << " grid points): Grad bulk "
-              << n_bulk_fail << ", Grad diffusion " << n_diff_fail << "\n";
-    std::cout << "Done. Wrote grad_coeffs_" << label << ".dat and ce_moments_" << label << ".dat\n";
+              << n_bulk_fail << ", Grad diffusion " << n_diff_fail << ", Chapman-Enskog bulk " << n_cebulk_fail << "\n";
+    std::cout << "Done. Wrote grad_coeffs_" << label << ".dat and ce_coeffs_" << label << ".dat\n";
 
     return 0;
 }

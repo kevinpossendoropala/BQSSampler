@@ -93,6 +93,33 @@ inline double df_bulk(
     return delta_f;
 }
 
+// --- Bulk correction, Chapman-Enskog (RTA) form (delta_f_bulk_form ce, 2026-09-28) ---
+// delta f / (f0 f0~) = Pi [ C_m m^2/E_p + C_E E_p + C_b b + C_q q + C_s s ], E_p = u.p in the LRF.
+inline double df_bulk_ce(
+    Table4D& table,
+    double T,
+    double E_p,
+    double mass,
+    const ThermalParams& thermal_params,
+    double Pi
+) {
+    double mub = thermal_params.alphaB * T;
+    double muq = thermal_params.alphaQ * T;
+    double mus = thermal_params.alphaS * T;
+    // same grid and out-of-grid fallback as the Grad table
+    if (T < 0.1 || T > 0.3 ||
+        std::abs(mub) > 2.0 || std::abs(muq) > 2.0 || std::abs(mus) > 2.0) {
+        return 0.0;
+    }
+    const double C_m = table.interpolate(mub, muq, mus, T, 0);
+    const double C_E = table.interpolate(mub, muq, mus, T, 1);
+    const double C_b = table.interpolate(mub, muq, mus, T, 2);
+    const double C_q = table.interpolate(mub, muq, mus, T, 3);
+    const double C_s = table.interpolate(mub, muq, mus, T, 4);
+    return Pi * (C_m * mass * mass / E_p + C_E * E_p
+                 + C_b * thermal_params.baryon + C_q * thermal_params.charge + C_s * thermal_params.strange);
+}
+
 // --- Diffusion correction
 // V^mu p_<mu> = V^i p^j g_{ij} = - V^i p^i in LRF  (V^mu contravariant, g_{ij} = -delta_{ij})
 // The generator stores CV = -K^{-1}, CQ = +(N31 K^{-1})/J41, derived for the covariant
@@ -193,7 +220,8 @@ inline double df_corrections(
     double P,
     double mass,
     const ThermalParams& thermal_params,
-    const DissipativeParams& diss_params
+    const DissipativeParams& diss_params,
+    Table4D* ce_bulk_table = nullptr      // non-null: Chapman-Enskog bulk form instead of Grad (14-moment)
 
 ) {
 
@@ -213,7 +241,9 @@ inline double df_corrections(
         df_total += df_s;
     }
     if (settings.get_bool("delta_f_bulk")) {
-        double df_b = df_bulk(
+        double df_b = ce_bulk_table
+            ? df_bulk_ce(*ce_bulk_table, T, pLRF[0], mass, thermal_params, diss_params.bulk)
+            : df_bulk(
             coefficients_table,
             T,
             pLRF[0],

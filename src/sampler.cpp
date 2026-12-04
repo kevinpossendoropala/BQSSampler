@@ -370,13 +370,24 @@ void Sampler::save_particles(const std::string& filename,
 }
 
 
-void Sampler::conserved_charge_sampling(ParticleSystem& particle_system, Surface& surface, const NumericalIntegrator& integrator) {
+void Sampler::conserved_charge_sampling(ParticleSystem& particle_system, Surface& surface, const NumericalIntegrator& integrator, bool baryon_only) {
     std::string coordinate_system = settings.get_string("coordinate_system");
     sampled_particles.resize(Nsamples);
 
-    int netB = surface.Btotal;
-    int netS = surface.Stotal;
-    int netQ = surface.Qtotal;
+    // Target charges: the surface's own Cooper-Frye integral by default, or the
+    // file header (charge of the initial condition) with conservation_target: header.
+    std::string target = settings.has_key("conservation_target") ? settings.get_string("conservation_target") : "surface";
+    if (target != "surface" && target != "header")
+        throw std::runtime_error("Unknown conservation_target '" + target + "'; expected 'surface' or 'header'.");
+    if (target == "surface" && !surface.charges_integrated)
+        throw std::runtime_error("conserved_charge_sampling: Surface::integrate_charges() must run before sampling.");
+    int netB = std::lround(target == "header" ? surface.Btotal : surface.B_surface);
+    int netS = std::lround(target == "header" ? surface.Stotal : surface.S_surface);
+    int netQ = std::lround(target == "header" ? surface.Qtotal : surface.Q_surface);
+    std::cout << "Conservation target (" << target << "): B = " << netB << ", S = " << netS << ", Q = " << netQ << std::endl;
+    if (!baryon_only && netB != 0 && netS == 0 && netQ == 0)
+        std::cerr << "Warning: net S = net Q = 0 with net B = " << netB << "; the hydro probably did not track S and Q. "
+                     "Conserving them distorts the meson sector; prefer sampling_method: conserved_baryon.\n";
 
     if (surface.npoints <= 0) throw std::runtime_error("surface.npoints is zero or negative");
 
@@ -399,6 +410,9 @@ void Sampler::conserved_charge_sampling(ParticleSystem& particle_system, Surface
         else if (B == 0 && S == 0 && Q == +1) particle_system.copy_particle(i, charged_mesons_qplus);
         else if (B == 0 && S == 0 && Q == -1) particle_system.copy_particle(i, charged_mesons_qminus);
         else if (B == 0 && S == 0 && Q == 0 && pid != 22) particle_system.copy_particle(i, neutral_mesons);
+        else if (pid != 22)
+            std::cerr << "Warning: conserved_charge_sampling does not handle pid=" << pid
+                      << " (B=" << B << ", S=" << S << ", Q=" << Q << "); it will NOT be sampled.\n";
     }
 
     std::cout << " Calculating surface cell integrals ..." << std::endl;
@@ -466,7 +480,9 @@ void Sampler::conserved_charge_sampling(ParticleSystem& particle_system, Surface
         std::vector<Particle> baryon_sample;
         // set N_baryons to numeric limits, so we always sample baryons even if netB < 0
         int N_baryons = -9999999;
+        int tries = 0;
         while (N_baryons < netB) {
+            if (++tries > 100000) throw std::runtime_error("conserved_charge_sampling: could not reach netB with baryons.");
             std::cout << "Sampling baryons..." << std::endl;
             baryon_sample = sample_fixed_yield_from_surface(baryons, surface, surface.N_baryons_cell, N_baryons_species_cell, -1, coordinate_system);
             N_baryons = net_baryon(baryon_sample);
@@ -489,13 +505,16 @@ void Sampler::conserved_charge_sampling(ParticleSystem& particle_system, Surface
 
         std::vector<Particle> anti_strange_mesons;  // S = +1 (free / overshoot side)
         int N_splus = -9999999;
-        while (N_splus < S_remain) {
+        tries = 0;
+        // baryon_only: every meson sector is a single free draw (required = -1)
+        while (N_splus < S_remain && !(baryon_only && tries == 1)) {
+            if (++tries > 100000) throw std::runtime_error("conserved_charge_sampling: could not reach S_remain with S = +1 mesons.");
             anti_strange_mesons = sample_fixed_yield_from_surface(strange_mesons_splus, surface, surface.N_strange_mesons_splus_cell, N_splus_species_cell, -1, coordinate_system);
             N_splus = net_strangeness(anti_strange_mesons);  // = +count
         }
         std::cout << "Sampled " << anti_strange_mesons.size() << " strange mesons (S = +1)." << std::endl;
 
-        int N_sminus = N_splus - S_remain;  // = N_splus + NS_baryons - netS, guaranteed >= 0
+        int N_sminus = baryon_only ? -1 : N_splus - S_remain;  // = N_splus + NS_baryons - netS, guaranteed >= 0
         std::vector<Particle> s_mesons = sample_fixed_yield_from_surface(strange_mesons_sminus, surface, surface.N_strange_mesons_sminus_cell, N_sminus_species_cell, N_sminus, coordinate_system);
         std::cout << "Sampled " << s_mesons.size() << " strange mesons (S = -1)." << std::endl;
 
@@ -506,7 +525,9 @@ void Sampler::conserved_charge_sampling(ParticleSystem& particle_system, Surface
 
         //set to numeric limits, so we always sample electric charge even if Q_remain < 0
         int N_qplus = -9999999;
-        while (N_qplus < Q_remain) {
+        tries = 0;
+        while (N_qplus < Q_remain && !(baryon_only && tries == 1)) {
+            if (++tries > 100000) throw std::runtime_error("conserved_charge_sampling: could not reach Q_remain with Q = +1 mesons.");
             pos_mesons = sample_fixed_yield_from_surface(charged_mesons_qplus, surface, surface.N_charged_mesons_qplus_cell, N_qplus_species_cell, -1, coordinate_system);
             N_qplus = net_charge(pos_mesons);
         }
@@ -515,7 +536,7 @@ void Sampler::conserved_charge_sampling(ParticleSystem& particle_system, Surface
         int Q_BQ = net_charge(baryon_sample) + net_charge(antibaryon_sample);
         int Q_SM = net_charge(s_mesons) + net_charge(anti_strange_mesons);
         int Q_pos = net_charge(pos_mesons);
-        int N_neg = Q_BQ + Q_SM + Q_pos - netQ;
+        int N_neg = baryon_only ? -1 : Q_BQ + Q_SM + Q_pos - netQ;
 
         std::vector<Particle> neg_mesons = sample_fixed_yield_from_surface(charged_mesons_qminus, surface, surface.N_charged_mesons_qminus_cell, N_qminus_species_cell, N_neg, coordinate_system);
         std::cout << "Sampled " << neg_mesons.size() << " charged mesons (Q = -1)." << std::endl;

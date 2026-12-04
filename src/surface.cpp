@@ -453,3 +453,49 @@ FluidCell Surface::get_cell(int icell) const {
     return cell;
 
 }
+
+void Surface::integrate_charges() {
+    // --- convective part int n_c u.dsigma and diffusive part int q_c.dsigma ---
+    double B_conv = 0.0, S_conv = 0.0, Q_conv = 0.0;
+    double B_diff = 0.0, S_diff = 0.0, Q_diff = 0.0;
+    for (int i = 0; i < npoints; ++i) {
+        const double udsig = u_dot_dsigma[i];
+        if (udsig <= 0.0) continue;
+        B_conv += rhoB[i] * udsig;
+        S_conv += rhoS[i] * udsig;
+        Q_conv += rhoQ[i] * udsig;
+        B_diff += diff_B0[i] * dsigma_t[i] + diff_Bx[i] * dsigma_x[i]
+                + diff_By[i] * dsigma_y[i] + diff_Beta[i] * dsigma_eta[i];
+        S_diff += diff_S0[i] * dsigma_t[i] + diff_Sx[i] * dsigma_x[i]
+                + diff_Sy[i] * dsigma_y[i] + diff_Seta[i] * dsigma_eta[i];
+        Q_diff += diff_Q0[i] * dsigma_t[i] + diff_Qx[i] * dsigma_x[i]
+                + diff_Qy[i] * dsigma_y[i] + diff_Qeta[i] * dsigma_eta[i];
+    }
+
+    // The diffusive part belongs in the target only if the sampled distribution
+    // carries it, i.e. if the diffusion delta-f is on.
+    const bool use_diffusion = settings.has_key("delta_f_diffusion") && settings.get_bool("delta_f_diffusion");
+    B_surface = B_conv + (use_diffusion ? B_diff : 0.0);
+    S_surface = S_conv + (use_diffusion ? S_diff : 0.0);
+    Q_surface = Q_conv + (use_diffusion ? Q_diff : 0.0);
+    charges_integrated = true;
+
+    std::cout << "Conserved charges on this surface:" << std::endl;
+    std::cout << "  file header (initial state) : B = " << Btotal
+              << ", S = " << Stotal << ", Q = " << Qtotal << std::endl;
+    std::cout << "  convective, int n u.dsigma  : B = " << B_conv
+              << ", S = " << S_conv << ", Q = " << Q_conv << std::endl;
+    std::cout << "  diffusive,  int V.dsigma    : B = " << B_diff
+              << ", S = " << S_diff << ", Q = " << Q_diff
+              << (use_diffusion ? "" : "  (not used: delta_f_diffusion is off)") << std::endl;
+    std::cout << "  Cooper-Frye surface integral: B = " << B_surface
+              << ", S = " << S_surface << ", Q = " << Q_surface << std::endl;
+
+    if (Btotal != 0.0) {
+        const double rel = (Btotal - B_surface) / Btotal;
+        if (std::fabs(rel) > 0.02)
+            std::cout << "  note: header B exceeds the surface integral by "
+                      << 100.0 * rel << "% "
+                      << std::endl;
+    }
+}

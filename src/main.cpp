@@ -43,6 +43,10 @@ static int run(int argc, char** argv) {
     std::cout << "Number of particles: " << particle_system.nparticles << std::endl;
     //particle_system.display_all_particles();
 
+    // What conserved charge does this surface actually carry? Needed before any
+    // charge-conserving sampling, and worth printing regardless.
+    surface.integrate_charges();
+
 
     // Create a NumericalIntegrator object
     NumericalIntegrator integrator;
@@ -66,6 +70,9 @@ static int run(int argc, char** argv) {
     if (config.get_string("sampling_method") == "conserved_charge") {
         std::cout << "Using conserved charge sampling method." << std::endl;
         sampler.conserved_charge_sampling(particle_system, surface, integrator);
+    } else if (config.get_string("sampling_method") == "conserved_baryon") {
+        std::cout << "Using conserved BARYON sampling method (B fixed; S and Q sampled freely)." << std::endl;
+        sampler.conserved_charge_sampling(particle_system, surface, integrator, true);
     } else {
         std::cout << "Using regular sampling method." << std::endl;
         sampler.sample_unconstrained(particle_system, surface, integrator);

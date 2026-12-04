@@ -24,10 +24,19 @@ public:
     // Copy all per-cell fields of point icell into a self-contained FluidCell
     FluidCell get_cell(int icell) const;
 
+    // Cooper-Frye integral of the conserved charges the surface actually carries,
+    // int (n_c u^mu + q_c^mu) dsigma_mu
+    void integrate_charges();
+
     // Class variables
     std::string path;       // Path to the surface data file
     int npoints;             // Number of surface points (calculated automatically)
-    double Btotal, Stotal, Qtotal; // Total charge in the initial condition
+    double Btotal, Stotal, Qtotal; // Total charge in the initial condition (file header)
+
+    // Conserved charge the surface actually carries, i.e. the Cooper-Frye integral
+    // int (n_c u^mu + q_c^mu) dsigma_mu (q_c^mu only with delta_f_diffusion).  
+    double B_surface = 0.0, S_surface = 0.0, Q_surface = 0.0;
+    bool charges_integrated = false;
 
     std::vector<double> tau, x, y, eta; // Spacetime coordinates
     std::vector<double> ut, ux, uy, ueta; // Fluid velocity components

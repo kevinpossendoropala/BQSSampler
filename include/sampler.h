@@ -19,23 +19,26 @@
 
 class Sampler {
 public:
-    // Constructor that takes a Surface object reference
     Sampler(const Settings& settings);
 
-
-    // Method to sample 
     void sample(ParticleSystem& particle_system, const Surface& surface, const NumericalIntegrator& integrator);
-    void conserved_charge_sampling(ParticleSystem& particle_system,  Surface& surface, const NumericalIntegrator& integrator);
+
+    /// Sample events whose net charges land exactly on the conservation target.
+    /// baryon_only = true conserves ONLY net baryon number and draws every meson
+    /// sector freely. The full BSQ balancing forces the baryon sector to overshoot
+    /// until it reaches netB, which drags in more hyperon strangeness than the S=+1
+    /// meson pool can compensate at low energy 
+    void conserved_charge_sampling(ParticleSystem& particle_system, Surface& surface,
+                                   const NumericalIntegrator& integrator, bool baryon_only = false);
     void sample_unconstrained(ParticleSystem& all_particles, Surface& surface, const NumericalIntegrator& integrator);
 
     bool check_weight_region(double mbar, double omega);
     bool check_weight_region_massive(double mbar, double omega);
- 
+
     double get_max_w(const ThermalParams& params);
     double get_max_w_massive(const ThermalParams& params);
 
     void sample_momentum(const ThermalParams& params, double pLRF[4], std::mt19937& generator_momentum);
-
 
     void save_particles(const std::string& filename) const;
     void save_particles(const std::string& filename,

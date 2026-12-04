@@ -1,17 +1,20 @@
 #ifndef SAMPLER_H
 #define SAMPLER_H
 
-#include <random>
-#include <iostream>
+#include <array>
 #include <chrono>
+#include <cstdio>
+#include <iostream>
+#include <map>
 #include <random>
 #include <sstream>
-#include <cstdio> 
+#include <vector>
 
 #include "surface.h"
 #include "fluid_cell.h"
 #include "particle.h"
 #include "particle_system.h"
+#include "qvdw_table.h"
 #include "lrf.h"
 #include "tables.h"
 #include "settings.h"
@@ -76,6 +79,11 @@ private:
         std::vector<Particle>& out,
         std::vector<Particle>* neg_out = nullptr);
 
+    // Hadron gas model: ideal (default) or the tabulated QvdW gas (hrg_model qvdw, see qvdw_table.h)
+    bool qvdw_enabled = false;
+    QvdWTable qvdw_table;
+    void setup_hadron_gas(const std::string& tables_path);   // reads hrg_model and the qvdw_* keys
+
     //settings reference
     const Settings& settings;
 
@@ -125,4 +133,4 @@ private:
 
 
 
-#endif // SAMPLER_H 
+#endif // SAMPLER_H

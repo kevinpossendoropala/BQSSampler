@@ -46,11 +46,31 @@ Sampler::Sampler(const Settings& settings): settings(settings)
     sample_negative = settings.has_key("sample_negative") && settings.get_bool("sample_negative");
 
 
+    setup_hadron_gas(tables_path);
+
     Nsamples = settings.get_int("samples");
     D = settings.get_int("dimension");
     y_max = settings.get_double("y_max");
     if (D==3) y_max = 0.5; // we use 2.*ymax, canceling this parameter for 3D (where there is a y size)
     
+}
+
+void Sampler::setup_hadron_gas(const std::string& tables_path)
+{
+    // Hadron gas: ideal (default) or the tabulated QvdW gas
+    const std::string hrg = settings.has_key("hrg_model") ? settings.get_string("hrg_model") : "ideal";
+    if (hrg != "ideal" && hrg != "qvdw")
+        throw std::runtime_error("Unknown hrg_model '" + hrg + "'; expected 'ideal' or 'qvdw'.");
+    if (hrg == "qvdw") {
+        const std::string path = settings.has_key("qvdw_table") ? settings.get_string("qvdw_table") : tables_path + "/qvdw_hrg.dat";
+        const bool match = settings.has_key("qvdw_match_tmu") && settings.get_bool("qvdw_match_tmu");
+        const std::string pol = settings.has_key("qvdw_outside_policy") ? settings.get_string("qvdw_outside_policy") : "edge";
+        if (pol != "edge" && pol != "hydro") throw std::runtime_error("qvdw_outside_policy must be edge or hydro");
+        qvdw_table.configure(path, match, pol == "hydro",
+                             settings.has_key("qvdw_inverse_ne") ? settings.get_int("qvdw_inverse_ne") : 300,
+                             settings.has_key("qvdw_inverse_nn") ? settings.get_int("qvdw_inverse_nn") : 400);
+        qvdw_enabled = true;
+    }
 }
 
 void Sampler::sample_unconstrained(ParticleSystem& all_particles,
@@ -68,6 +88,8 @@ void Sampler::sample_unconstrained(ParticleSystem& all_particles,
     std::vector<double>& N_cell = surface.N_all_particles_cell;
     N_cell.resize(surface.npoints, 0.0);
     std::vector<std::vector<double>> N_species_cell(surface.npoints);
+    if (qvdw_enabled) qvdw_table.map_species(all_particles.pid);   // match the table's species to the particle list (by pid)
+    double B_hydro = 0.0, B_gas = 0.0;   // int nB u.dSigma: hydro vs the gas actually sampled
     double N_skip = 0.0;
     std::cout << "Calculating surface cell integrals ..." << std::endl;
     for (int icell = 0; icell < surface.npoints; ++icell) {
@@ -89,15 +111,22 @@ void Sampler::sample_unconstrained(ParticleSystem& all_particles,
             continue;
         }
 
-        double T   = surface.T[icell];
-        double muB = surface.muB[icell];
-        double muS = surface.muS[icell];
-        double muQ = surface.muQ[icell];
-
-        double N = all_particles.calculate_particle_number(T, muB, muQ, muS, integrator);
-        N_cell[icell] = N;
+        HRGState state{surface.T[icell], surface.muB[icell], surface.muQ[icell], surface.muS[icell]};
+        // Mean yield of the cell; both calls fill all_particles.particle_species_number.
+        // The QvdW one reads the table and may change `state` (matching, muS, muQ).
+        if (qvdw_enabled) N_cell[icell] = qvdw_table.calculate_particle_number(all_particles, state, surface.E[icell], surface.rhoB[icell]);
+        else              N_cell[icell] = all_particles.calculate_particle_number(state.T, state.muB, state.muQ, state.muS, integrator);
+        surface.set_state(icell, state.T, state.muB, state.muQ, state.muS);   // momenta are sampled at the same (T, mu) as the abundances
         N_species_cell[icell] = all_particles.particle_species_number;
+
+        B_hydro += surface.rhoB[icell] * udsigma;
+        for (int i = 0; i < all_particles.nparticles; ++i)   // particle_species_number holds 2 n_i
+            B_gas += all_particles.baryon[i] * 0.5 * all_particles.particle_species_number[i] * udsigma;
     }
+    std::cout << "Net baryon over the surface: hydro " << B_hydro << ", gas " << B_gas;
+    if (qvdw_enabled && qvdw_table.uses_matching()) std::cout << " (" << qvdw_table.outside_cells() << " cells outside the gas's (e, nB) domain)";
+    std::cout << std::endl;
+
     std::cout << "Finished calculating surface cell integrals." << std::endl;
     // --- Step 2: Sample events ---
     double total_B = 0, total_S = 0, total_Q = 0;

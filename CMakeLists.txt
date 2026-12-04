@@ -18,6 +18,10 @@ if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT AND DEFINED ENV{CONDA_PREFIX})
     message(STATUS "CMAKE_INSTALL_PREFIX defaulted to active conda env: ${CMAKE_INSTALL_PREFIX}")
 endif()
 
+# OpenMP is optional; nothing in the core currently needs it (the hadron-gas
+# table is produced offline by qvdw_table_generator).
+find_package(OpenMP)
+
 # Compiler optimizations for performance.
 # NOTE: -ffast-math was intentionally removed. It implies -ffinite-math-only, which
 # lets the compiler assume operands are never NaN/Inf and silently defeats the
@@ -50,6 +54,7 @@ include(CMakePackageConfigHelpers)
 set(CORE_SOURCES
     src/particle.cpp
     src/particle_system.cpp
+    src/qvdw_table.cpp
     src/surface.cpp
     src/sampler.cpp
     src/numerical_integrator.cpp
@@ -66,6 +71,9 @@ target_include_directories(sampler_core PUBLIC
 )
 
 target_link_libraries(sampler_core PUBLIC m)
+if(OpenMP_CXX_FOUND)
+    target_link_libraries(sampler_core PUBLIC OpenMP::OpenMP_CXX)
+endif()
 
 # -----------------------------
 # CLI executable (unchanged behavior)

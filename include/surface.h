@@ -28,6 +28,19 @@ public:
     // int (n_c u^mu + q_c^mu) dsigma_mu
     void integrate_charges();
 
+    // Per-cell thermodynamics AFTER matching, when a matching mode is active.
+    // Empty means "use the hydro's own values". get_cell() prefers these, so the
+    // momentum sampling and the delta-f weight see the same (T, mu) that fixed
+    // the abundances -- without this the yields would be computed at (T*, mu*)
+    // while the spectra came out at the hydro's (T, mu)
+    std::vector<double> T_match, muB_match, muQ_match, muS_match;
+    bool matched = false;
+    /// Store the (T, mu) cell `icell` is sampled at
+    void set_state(int icell, double T_, double muB_, double muQ_, double muS_) {
+        if (!matched) { T_match = T; muB_match = muB; muQ_match = muQ; muS_match = muS; matched = true; }
+        T_match[icell] = T_; muB_match[icell] = muB_; muQ_match[icell] = muQ_; muS_match[icell] = muS_;
+    }
+
     // Class variables
     std::string path;       // Path to the surface data file
     int npoints;             // Number of surface points (calculated automatically)

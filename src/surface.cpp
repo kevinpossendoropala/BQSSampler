@@ -450,6 +450,12 @@ FluidCell Surface::get_cell(int icell) const {
     cell.diff_Qy   = diff_Qy[icell];
     cell.diff_Qeta = diff_Qeta[icell];
 
+    if (matched) {
+        cell.T   = T_match[icell];
+        cell.muB = muB_match[icell];
+        cell.muQ = muQ_match[icell];
+        cell.muS = muS_match[icell];
+    }
     return cell;
 
 }

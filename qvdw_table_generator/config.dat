@@ -1,0 +1,34 @@
+# qvdw_table_generator (Thermal-FIST): writes qvdw_hrg_<label>.dat and
+# qvdw_hrg_<label>.bin into the current directory. Copy both next to each
+# other into <tables_path>/ as qvdw_hrg.dat / qvdw_hrg.bin, or point the
+# sampler at the .dat with the qvdw_table key.
+tables_path /u/kpala/git_repos/paper/test_chain/tables/BQSSampler
+# particle_list  <file>   # default: <tables_path>/pdg.dat (iSS layout); must be the list the sampler uses
+label bsq
+
+# ideal | qvdw
+model qvdw
+# QvdW parameters (nuclear-ground-state fit; whether MUSES used these for bh_us is unconfirmed)
+vdw_a 0.329
+vdw_b 3.42
+
+# resonance widths: zero | bw | ebw. Keep zero unless the sampler also draws
+# resonance masses from the same spectral function (pole masses otherwise).
+widths zero
+quantum_statistics true
+
+# impose nS = 0 and nQ = charge_to_baryon * nB at every node (muQ*, muS* columns);
+# false leaves muQ = muS = 0 as in the bh_us slice the hydro ran on
+bsq_constraints true
+charge_to_baryon 0.4010
+
+# constraint solve only up to this muB (packing limit above; see README)
+bsq_muB_max 1.05
+
+# (T, muB) grid [GeV]
+T_min 0.070
+T_max 0.200
+T_pts 60
+muB_min -0.500
+muB_max 1.300
+muB_pts 210

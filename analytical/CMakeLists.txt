@@ -32,6 +32,7 @@ set(SRC_DIR    ${PROJ_ROOT}/src)
 set(CORE_SOURCES
   ${SRC_DIR}/surface.cpp
   ${SRC_DIR}/particle_system.cpp
+  ${SRC_DIR}/qvdw_table.cpp
   ${SRC_DIR}/particle.cpp
   ${SRC_DIR}/numerical_integrator.cpp
   ${SRC_DIR}/settings.cpp

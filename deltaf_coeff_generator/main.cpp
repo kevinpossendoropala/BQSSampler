@@ -309,6 +309,7 @@ int main(int argc, char** argv) {
         };
 
         rows_ce[(size_t)idx] = RowOut_CE{
+            T, muB, muQ, muS,
             J30, J32,
             N20[0], N20[1], N20[2],
             M10[0][0], M10[0][1], M10[0][2], M10[1][1], M10[1][2], M10[2][2],

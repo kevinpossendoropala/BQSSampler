@@ -1,4 +1,5 @@
 #include "particle_system.h"
+#include <stdexcept>
 #include <iostream>
 #include <fstream>
 #include <string>
@@ -176,7 +177,7 @@ void ParticleSystem::copy_particle(int index, ParticleSystem& dest) const {
 /// @param integrator The numerical integrator object to perform the integration
 /// @return The total yield of all particles
 double ParticleSystem::calculate_particle_number(double T, double muB, double muQ, double muS, const NumericalIntegrator& integrator) {
-    double particle_density = 0.0;
+    std::vector<double> densities(nparticles);
     for (int i = 0; i < nparticles; i++) {
         ThermalParams params;
         params.mbar = mass[i]/T; 
@@ -195,21 +196,24 @@ double ParticleSystem::calculate_particle_number(double T, double muB, double mu
             integrator.roots_gauss_laguerre[1],
             integrator.weights_gauss_laguerre[1]
         );
-        double particle_equilibrium_density = spin_degeneracy[i] * pow(T,3)* integral / (2.* pow(M_PI, 2.0) * pow(HBARC, 3.0));
-
-        if(mass[i] == 0.0) particle_equilibrium_density = 0.0; //dont sample photons
-        
-        equilibrium_density[i] = particle_equilibrium_density;
-        particle_density += particle_equilibrium_density;
-        /// 2 factor to cancel the weight_visc 1/2
-        particle_species_number[i] = 2. * particle_equilibrium_density;
-        //std::cout << "Particle ID: " << pid[i] << ", Equilibrium Density: " << particle_equilibrium_density << ", Particle Species Number: " << particle_species_number[i] << std::endl;
-        //check for positive pion 
-
-
-
+        densities[i] = spin_degeneracy[i] * pow(T,3)* integral / (2.* pow(M_PI, 2.0) * pow(HBARC, 3.0));
     }
-    /// 2 factor to cancel the weight_visc 1/2
-    return particle_density*2.;
+    return set_species_densities(densities);
 }
 
+double ParticleSystem::set_species_densities(const std::vector<double>& dens)
+{
+    if (static_cast<int>(dens.size()) != nparticles)
+        throw std::runtime_error("ParticleSystem::set_species_densities: expected " + std::to_string(nparticles)
+                                 + " densities, got " + std::to_string(dens.size()));
+    double total = 0.0;
+    for (int i = 0; i < nparticles; ++i) {
+        const double n = (mass[i] == 0.0) ? 0.0 : dens[i];   // photons are not sampled
+        equilibrium_density[i]     = n;
+        particle_species_number[i] = 2.0 * n;
+        total += n;
+    }
+    // Same convention as calculate_particle_number(): the returned mean carries
+    // the factor 2 that cancels weight_visc's 1/2 in the acceptance.
+    return total * 2.0;
+}

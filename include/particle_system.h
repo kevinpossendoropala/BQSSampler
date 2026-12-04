@@ -7,6 +7,7 @@
 
 
 
+
 class ParticleSystem {
 
 
@@ -30,6 +31,9 @@ public:
     std::vector<double> particle_species_number;   // particle number for a given surface point   
 
 
+
+
+
     // Constructor
     ParticleSystem();
 
@@ -40,6 +44,11 @@ public:
     void display_all_particles() const;
 
     double calculate_particle_number(double T, double muB, double muQ, double muS, const NumericalIntegrator& integrator);
+
+    /// Same convention as calculate_particle_number(), with the per-species
+    /// densities [fm^-3] supplied by the caller (e.g. read from the hadron-gas
+    /// table written by qvdw_table_generator), indexed as this ParticleSystem.
+    double set_species_densities(const std::vector<double>& densities);
 
 
     void copy_particle(int index, ParticleSystem& dest) const;

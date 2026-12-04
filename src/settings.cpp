@@ -15,11 +15,13 @@ void Settings::parse_file(const std::string& filepath) {
 
     std::string line;
     while (std::getline(file, line)) {
-        if (line.empty() || line[0] == '#') continue;
+        line = line.substr(0, line.find('#'));  // drop comments
 
+        // The value is the rest of the line, so paths may contain spaces
         std::istringstream iss(line);
         std::string key, value;
-        if (iss >> key >> value) {
+        if (iss >> key && std::getline(iss >> std::ws, value)) {
+            value.erase(value.find_last_not_of(" \t\r") + 1);
             values[key] = value;
         }
     }

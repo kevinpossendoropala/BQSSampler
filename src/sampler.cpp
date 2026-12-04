@@ -594,7 +594,13 @@ std::vector<Particle> Sampler::sample_fixed_yield_from_surface(
     bool fixed_yield = (required >= 0);
     int target_yield = fixed_yield ? required : 0;
 
-    int max_attempts = fixed_yield ? 1e4 : 1;  // repeat sampling in fixed-yield mode only
+    // Fixed-yield mode draws an UNBIASED oversample of the whole surface (every cell
+    // with its full Poisson yield), then shuffles and trims to the exact target. A
+    // per-cell cap would fill the quota greedily from the first cells in storage
+    // order and bias the group toward them. A pass is repeated only if one full pass
+    // has not yet produced target_yield particles (essentially never unless the
+    // group is under-populated).
+    int max_attempts = fixed_yield ? 10000 : 1;
     int attempt = 0;
 
     while ((fixed_yield && static_cast<int>(result.size()) < target_yield && attempt < max_attempts) ||
@@ -603,40 +609,30 @@ std::vector<Particle> Sampler::sample_fixed_yield_from_surface(
         ++attempt;
 
         for (int icell = 0; icell < surface.npoints; ++icell) {
-            if (fixed_yield && static_cast<int>(result.size()) >= target_yield)
-                break;
-
-            int remaining = fixed_yield ? (target_yield - static_cast<int>(result.size())) : -1;
             sample_cell_core(surface.get_cell(icell), group,
                              N_cell_vector[icell], N_species_cell[icell],
-                             coord, result, remaining, neg_out);
+                             coord, result, neg_out);
         }
     }
 
-    // Trim if too many
+    // Shuffle then trim to exactly target_yield (debiases which cell each kept
+    // particle came from).
     if (fixed_yield && static_cast<int>(result.size()) > target_yield) {
         std::shuffle(result.begin(), result.end(), gen_trim);
         result.resize(target_yield);
     }
 
+    // Post-condition: fixed-yield callers rely on getting exactly `required`
+    // particles for exact B/S/Q conservation. Warn loudly if the surface could
+    // not supply them (would otherwise silently break conservation).
+    if (fixed_yield && static_cast<int>(result.size()) < target_yield) {
+        std::cerr << "Warning: sample_fixed_yield_from_surface delivered "
+                  << result.size() << " of " << target_yield
+                  << " requested particles after " << attempt
+                  << " full-surface pass(es); exact charge conservation may be violated.\n";
+    }
+
     return result;
-}
-
-
-std::vector<Particle> Sampler::sample_cell(
-    const FluidCell& cell,
-    ParticleSystem& group,
-    const NumericalIntegrator& integrator)
-{
-    // Compute the mean particle number for this cell (also fills
-    // group.particle_species_number with the per-species means).
-    double N_mean = group.calculate_particle_number(cell.T, cell.muB, cell.muQ, cell.muS, integrator);
-    std::vector<double> weights = group.particle_species_number;
-
-    std::vector<Particle> out;
-    sample_cell_core(cell, group, N_mean, weights,
-                     settings.get_string("coordinate_system"), out, -1);
-    return out;
 }
 
 
@@ -647,7 +643,6 @@ void Sampler::sample_cell_core(
     const std::vector<double>& species_weights,
     const std::string& coord,
     std::vector<Particle>& out,
-    int max_to_add,
     std::vector<Particle>* neg_out)
 {
     double T = cell.T;
@@ -708,10 +703,7 @@ void Sampler::sample_cell_core(
     diss_params.q_Qeta = cell.diff_Qeta;
     diss_params.q_Seta = cell.diff_Seta;
 
-    int added = 0;
     for (int i = 0; i < N_hadrons; ++i) {
-        if (max_to_add >= 0 && added >= max_to_add)
-            break;
 
         int sampled_index = type_dist(gen_type);
         int pid = group.pid[sampled_index];
@@ -835,7 +827,6 @@ void Sampler::sample_cell_core(
                    static_cast<int>(B), static_cast<int>(S), static_cast<int>(Q));
         if (add_particle) {
             out.push_back(p);
-            ++added;
         } else {
             neg_out->push_back(p);   // add_negative == true here
         }

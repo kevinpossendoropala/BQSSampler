@@ -44,45 +44,34 @@ public:
 
     void check_total_charge_average(double totalB, double totalS, double totalQ, int Nsamples);
 
-
-
+    /// Sample `group` over the whole surface. required < 0 draws each cell's full
+    /// Poisson yield; required >= 0 oversamples, shuffles and trims to exactly
+    /// `required` particles (fixed-yield mode, used for exact charge conservation).
     std::vector<Particle> sample_fixed_yield_from_surface(
-    const ParticleSystem& group,
-    const Surface& surface,
-    const std::vector<double>& N_cell_vector,
-    const std::vector<std::vector<double>>& N_species_cell,
-    int required,
-    const std::string& coord,
-    std::vector<Particle>* neg_out = nullptr);
-
-    // Sample particles from a single fluid cell. The mean particle number is
-    // computed internally (thermal integral + Poisson draw), so callers only
-    // need to supply the cell, the particle group, and the integrator.
-    std::vector<Particle> sample_cell(
-    const FluidCell& cell,
-    ParticleSystem& group,
-    const NumericalIntegrator& integrator);
+        const ParticleSystem& group,
+        const Surface& surface,
+        const std::vector<double>& N_cell_vector,
+        const std::vector<std::vector<double>>& N_species_cell,
+        int required,
+        const std::string& coord,
+        std::vector<Particle>* neg_out = nullptr);
 
     double net_baryon(const std::vector<Particle>& particles);
     double net_strangeness(const std::vector<Particle>& particles);
     double net_charge(const std::vector<Particle>& particles);
 
 private:
-    // Core single-cell sampling routine shared by sample_cell and the
-    // surface-loop entry points. Takes a precomputed mean yield and species
-    // weights, draws a Poisson number of hadrons, and appends accepted
-    // particles to `out`. `max_to_add` caps how many particles this call may
-    // append (-1 = the full Poisson draw); used by fixed-yield callers to stop
-    // exactly on target while preserving the RNG stream.
+    /// Core single-cell sampling routine used by the surface-loop entry points. Takes a precomputed mean yield and species
+    /// weights, draws a Poisson number of hadrons, and appends accepted
+    /// particles to `out` (and those with p.dSigma < 0 to `neg_out`, if given).
     void sample_cell_core(
-    const FluidCell& cell,
-    const ParticleSystem& group,
-    double N_tot_mean,
-    const std::vector<double>& species_weights,
-    const std::string& coord,
-    std::vector<Particle>& out,
-    int max_to_add = -1,
-    std::vector<Particle>* neg_out = nullptr);
+        const FluidCell& cell,
+        const ParticleSystem& group,
+        double N_tot_mean,
+        const std::vector<double>& species_weights,
+        const std::string& coord,
+        std::vector<Particle>& out,
+        std::vector<Particle>* neg_out = nullptr);
 
     //settings reference
     const Settings& settings;

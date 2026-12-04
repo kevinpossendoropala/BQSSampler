@@ -6,8 +6,9 @@
 #include "globals.h"
 #include "settings.h"
 #include <iostream>
+#include <stdexcept>
 
-int main(int argc, char** argv) {
+static int run(int argc, char** argv) {
     // Require user to provide config path
     if (argc < 2) {
         std::cerr << "Usage: " << argv[0] << " <config_file>\n";
@@ -72,4 +73,16 @@ int main(int argc, char** argv) {
 
 
     return 0;
+}
+
+int main(int argc, char** argv) {
+    try {
+        return run(argc, argv);
+    } catch (const std::exception& e) {
+        std::cerr << "\nFATAL: " << e.what() << std::endl;
+        return 1;
+    } catch (...) {
+        std::cerr << "\nFATAL: unknown exception" << std::endl;
+        return 1;
+    }
 }

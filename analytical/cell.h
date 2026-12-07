@@ -3,29 +3,59 @@
 
 #include <vector>
 
+#include "deltaf_coefficients.h"
 #include "geometry.h"
+#include "hadron_gas.h"
+#include "numerical_integrator.h"
 #include "options.h"
+#include "particle_system.h"
 #include "surface.h"
-#include "tables.h"
+
+/// One species of the particle list.
+struct Species {
+    int pid;
+    int index;                      // position in the particle list
+    double m, g, sign, B, S, Q;     // sign: +1 fermions, -1 bosons
+    // Per surface cell: density of the hadron gas / ideal-gas density at the state the
+    // cell is sampled at. Empty for the ideal gas (factor 1). See apply_hadron_gas().
+    std::vector<double> gas_factor;
+};
+
+/// The species with these pids; throws if one is not in the list.
+std::vector<Species> find_species(const ParticleSystem& ps, const std::vector<int>& pids);
 
 /// One freeze-out cell as the integrand sees it, in GeV / fm units.
 struct Cell {
-    double x, y, eta;               // position (eta: the cell's space-time rapidity, dimension 3)
-    double tau, tau_sq;
+    int index;                      // cell number in the surface file
+    double x, y, eta;               // position (eta: space-time rapidity, or z if cartesian)
+    double tau;                     // tau, or t if cartesian
+    double g_nn;                    // metric, see geometry.h: tau^2, or 1 if cartesian
     double T, E, P;                 // temperature, energy density, pressure
     double muB, muQ, muS;
     double Pi;                      // bulk pressure (0 unless bulk delta-f is on)
     Vec4 u, dsig;                   // flow (contravariant), surface element (covariant)
     Sym4 pi;                        // shear stress (contravariant)
     Vec4 VB, VQ, VS;                // diffusion currents (contravariant)
-    // Grad delta-f coefficients at this cell's (T, mu), grad_coeffs.dat columns 0..13.
-    // Left at zero outside the table's grid: no bulk/diffusion correction there.
-    double A_T = 0, A_E = 0, A_b = 0, A_q = 0, A_s = 0;                           // bulk
-    double A_V_bb = 0, A_V_bq = 0, A_V_bs = 0, A_V_qq = 0, A_V_qs = 0, A_V_ss = 0; // diffusion
-    double A_q_b = 0, A_q_q = 0, A_q_s = 0;
+    double dsig_envelope;           // |u.dsigma| + |dsigma_space| in the LRF: the sampler's rejection envelope
+    // delta-f coefficients at this cell's (T, mu). Left at zero outside the tables'
+    // grid: no bulk/diffusion correction there.
+    GradBulk grad_bulk;
+    CEBulk ce_bulk;
+    GradDiffusion grad_diffusion;
 };
 
-/// The cells of the surface, with the delta-f coefficients interpolated once per cell.
-std::vector<Cell> load_cells(const Surface& s, const AnaOptions& opt, const Table4D& table);
+/// QvdW gas only (no-op for the ideal gas). As the sampler does per cell: move the
+/// cell to the state the gas is read at (Surface::set_state) and store, for each
+/// species, gas density / ideal density at that state. The sampler draws the gas's
+/// abundance with the ideal momentum distribution, so this factor multiplies the
+/// ideal Cooper-Frye integrand.
+void apply_hadron_gas(Surface& surface, HadronGas& gas, ParticleSystem& all_particles,
+                      const NumericalIntegrator& integrator, const AnaOptions& opt,
+                      std::vector<Species>& species);
+
+/// The cells of the surface (Surface::get_cell), with the delta-f coefficients
+/// interpolated once per cell. Cells with u.dsigma <= 0 are left out unless
+/// skip_negative_udsigma is false.
+std::vector<Cell> load_cells(const Surface& surface, const AnaOptions& opt, const DeltaFCoefficients& coeffs);
 
 #endif // ANA_CELL_H

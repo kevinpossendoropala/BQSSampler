@@ -12,7 +12,7 @@
 // ============================================================
 //  d^3N / (dy pT dpT dphi) on the (pT, phi) grid at rapidity y
 // ============================================================
-std::vector<std::vector<double>> CooperFrye::spectrum(const Species& sp, double y) const
+Spectrum CooperFrye::spectrum(const Species& sp, double y) const
 {
     const std::vector<double>& pT_grid  = opt_.pT_grid;
     const std::vector<double>& phi_grid = opt_.phi_grid;
@@ -23,12 +23,13 @@ std::vector<std::vector<double>> CooperFrye::spectrum(const Species& sp, double 
 
     const double pref = sp.g / std::pow(2.0 * M_PI * HBARC, 3);
 
-    std::vector<std::vector<double>> out(
-        pT_grid.size(), std::vector<double>(phi_grid.size(), 0.0));
+    Spectrum out;
+    out.pos.assign(pT_grid.size(), std::vector<double>(phi_grid.size(), 0.0));
+    out.neg = out.pos;
 
     const long long total = (long long)pT_grid.size() * (long long)phi_grid.size();
     const long long progress_step = opt_.progress_step > 0
-        ? opt_.progress_step : std::max(1LL, total / 100);
+        ? opt_.progress_step : std::max(1LL, total / 10);
     std::atomic<long long> done{0};
     const auto t0 = std::chrono::steady_clock::now();
 
@@ -42,21 +43,23 @@ std::vector<std::vector<double>> CooperFrye::spectrum(const Species& sp, double 
         const double px  = pT * std::cos(phi);
         const double py  = pT * std::sin(phi);
 
-        // p.dsigma * f for a cell at space-time rapidity eta_s
-        auto cooper_frye = [&](const Cell& c, double eta_s) -> double {
-            const Vec4 p = momentum_at(eta_s - y, mT, px, py, c.tau);
+        // |p.dsigma| f of a cell at space-time rapidity eta_s, added with weight w to
+        // the positive or the negative part
+        double pos = 0.0, neg = 0.0;
+        auto add = [&](const Cell& c, double eta_s, double w) {
+            const Vec4 p = momentum(c, eta_s, y, mT, px, py);
             const double pdsig = dot_vc(p, c.dsig);
-            if (!opt_.include_negative && pdsig < 0.0) return 0.0;
-            return pdsig * distribution(c, sp, p, opt_);
+            const double gas = sp.gas_factor.empty() ? 1.0 : sp.gas_factor[c.index];
+            const double v = w * (gas * (std::abs(pdsig) * distribution(c, sp, p, pdsig, opt_)));
+            if (pdsig < 0.0) neg += v; else pos += v;
         };
 
-        double sum = 0.0;
         for (const Cell& c : cells_) {
-            if (opt_.dimension == 3) sum += cooper_frye(c, c.eta);
-            else for (size_t k = 0; k < eta_grid.size(); ++k)
-                sum += eta_w[k] * cooper_frye(c, eta_grid[k]);
+            if (opt_.dimension == 3) add(c, c.eta, 1.0);
+            else for (size_t k = 0; k < eta_grid.size(); ++k) add(c, eta_grid[k], eta_w[k]);
         }
-        out[ipt][iph] = pref * sum;
+        out.pos[ipt][iph] = pref * pos;
+        out.neg[ipt][iph] = pref * neg;
 
         const long long n = ++done;
         if (n == total || n % progress_step == 0) {
@@ -70,6 +73,26 @@ std::vector<std::vector<double>> CooperFrye::spectrum(const Species& sp, double 
     }}
 
     return out;
+}
+
+Yield CooperFrye::integrate(const Spectrum& s) const
+{
+    // measure pT dpT dphi; phi is uniform and periodic
+    const std::vector<double> pT_w = trapezoid_weights(opt_.pT_grid);
+    const double dphi = 2.0 * M_PI / double(opt_.phi_grid.size());
+    Yield yld;
+    double pT_sum = 0.0;
+    for (size_t ipt = 0; ipt < opt_.pT_grid.size(); ++ipt) {
+        const double pT = opt_.pT_grid[ipt];
+        for (size_t iph = 0; iph < opt_.phi_grid.size(); ++iph) {
+            const double w = pT * pT_w[ipt] * dphi;
+            yld.dNdy_pos += w * s.pos[ipt][iph];
+            yld.dNdy_neg += w * s.neg[ipt][iph];
+            pT_sum       += w * pT * s.pos[ipt][iph];
+        }
+    }
+    if (yld.dNdy_pos > 0.0) yld.mean_pT_pos = pT_sum / yld.dNdy_pos;
+    return yld;
 }
 
 // ============================================================
@@ -113,11 +136,11 @@ void CooperFrye::write_flux_map(const Species& sp, const std::string& outname) c
                 const double px = pT * std::cos(phi_grid[iph]);
                 const double py = pT * std::sin(phi_grid[iph]);
                 for (int k = 0; k < n_w; ++k) {
-                    const Vec4 p = momentum_at(c.eta - w_grid[k], mT, px, py, c.tau);
+                    const Vec4 p = momentum(c, c.eta, w_grid[k], mT, px, py);
                     const double pdsig = dot_vc(p, c.dsig);
                     // measure d^3p/p0 = pT dpT dphi dy
                     const double wgt = pref * pT * pT_wt[ipt] * dphi * w_wt[k]
-                                     * distribution(c, sp, p, opt_, false);
+                                     * distribution(c, sp, p, pdsig, opt_, false);
                     if (pdsig > 0.0) out_cell += wgt * pdsig;
                     else             in_cell  += wgt * (-pdsig);
                 }
@@ -135,7 +158,7 @@ void CooperFrye::write_flux_map(const Species& sp, const std::string& outname) c
     for (int i = 0; i < ncells; ++i) {
         const Cell& c = cells_[i];
         const Vec4& d = c.dsig;
-        const double dS2 = d.t*d.t - d.x*d.x - d.y*d.y - d.n*d.n/c.tau_sq;
+        const double dS2 = dot_cc(c.g_nn, d, d);
         const double mu  = sp.B*c.muB + sp.S*c.muS + sp.Q*c.muQ;
         const double den = outward[i] + inward[i];
         out << c.x << " " << c.y << " " << c.tau << " "

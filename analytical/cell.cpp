@@ -1,47 +1,90 @@
 #include "cell.h"
 
 #include <cmath>
+#include <iostream>
+#include <stdexcept>
+#include <string>
 
-// The coefficient table covers T in [0.1, 0.3] GeV and |mu| <= 2 GeV
-// (the same guard as the sampler's df_bulk / df_diffusion).
-static inline bool in_table_grid(double T, double muB, double muQ, double muS)
+std::vector<Species> find_species(const ParticleSystem& ps, const std::vector<int>& pids)
 {
-    return T >= 0.1 && T <= 0.3 &&
-           std::abs(muB) <= 2.0 && std::abs(muQ) <= 2.0 && std::abs(muS) <= 2.0;
+    std::vector<Species> species;
+    for (int pid : pids) {
+        int i = 0;
+        while (i < ps.nparticles && ps.pid[i] != pid) ++i;
+        if (i == ps.nparticles) throw std::runtime_error("PID " + std::to_string(pid) + " not found in pdg.dat");
+        species.push_back(Species{pid, i, ps.mass[i], ps.spin_degeneracy[i], ps.theta[i],
+                                  ps.baryon[i], ps.strange[i], ps.charge[i], {}});
+    }
+    return species;
 }
 
-std::vector<Cell> load_cells(const Surface& s, const AnaOptions& opt, const Table4D& table)
+void apply_hadron_gas(Surface& surface, HadronGas& gas, ParticleSystem& all_particles,
+                      const NumericalIntegrator& integrator, const AnaOptions& opt,
+                      std::vector<Species>& species)
 {
-    std::vector<Cell> cells(s.npoints);
-    for (int i = 0; i < s.npoints; ++i) {
-        Cell& c = cells[i];
-        c.x = s.x[i]; c.y = s.y[i]; c.eta = s.eta[i];
-        c.tau = s.tau[i];
-        c.tau_sq = c.tau * c.tau;
-        c.T = s.T[i];
-        c.E = s.E[i];
-        c.P = s.P[i];
-        c.muB = s.muB[i]; c.muS = s.muS[i]; c.muQ = s.muQ[i];
-        c.Pi = opt.bulk ? s.bulk[i] : 0.0;
-        c.u    = {s.ut[i], s.ux[i], s.uy[i], s.ueta[i]};
-        c.dsig = {s.dsigma_t[i], s.dsigma_x[i], s.dsigma_y[i], s.dsigma_eta[i]};
-        c.pi   = {s.shv_tt[i], s.shv_tx[i], s.shv_ty[i], s.shv_teta[i],
-                  s.shv_xx[i], s.shv_xy[i], s.shv_xeta[i],
-                  s.shv_yy[i], s.shv_yeta[i], s.shv_etaeta[i]};
-        c.VB = {s.diff_B0[i], s.diff_Bx[i], s.diff_By[i], s.diff_Beta[i]};
-        c.VQ = {s.diff_Q0[i], s.diff_Qx[i], s.diff_Qy[i], s.diff_Qeta[i]};
-        c.VS = {s.diff_S0[i], s.diff_Sx[i], s.diff_Sy[i], s.diff_Seta[i]};
+    if (!gas.is_qvdw()) return;
 
-        if (!in_table_grid(c.T, c.muB, c.muQ, c.muS)) continue;
-        auto A = [&](int k) { return table.interpolate(c.muB, c.muQ, c.muS, c.T, k); };
-        if (opt.bulk) {
-            c.A_T = A(0); c.A_E = A(1); c.A_b = A(2); c.A_q = A(3); c.A_s = A(4);
-        }
-        if (opt.diffusion) {
-            c.A_V_bb = A(5); c.A_V_bq = A(6); c.A_V_bs = A(7);
-            c.A_V_qq = A(8); c.A_V_qs = A(9); c.A_V_ss = A(10);
-            c.A_q_b  = A(11); c.A_q_q = A(12); c.A_q_s = A(13);
+    gas.map_species(all_particles);
+    ParticleSystem selected;                       // the requested species, for their ideal densities
+    for (Species& sp : species) {
+        all_particles.copy_particle(sp.index, selected);
+        sp.gas_factor.assign(surface.npoints, 1.0);
+    }
+
+    for (int i = 0; i < surface.npoints; ++i) {
+        if (opt.skip_negative_udsigma && surface.u_dot_dsigma[i] <= 0.0) continue;
+        HRGState state{surface.T[i], surface.muB[i], surface.muQ[i], surface.muS[i]};
+        gas.calculate_particle_number(all_particles, state, surface.E[i], surface.rhoB[i], integrator);
+        surface.set_state(i, state.T, state.muB, state.muQ, state.muS);
+        selected.calculate_particle_number(state.T, state.muB, state.muQ, state.muS, integrator);
+        for (size_t k = 0; k < species.size(); ++k) {
+            const double n_gas   = all_particles.equilibrium_density[species[k].index];
+            const double n_ideal = selected.equilibrium_density[k];
+            species[k].gas_factor[i] = (n_ideal > 0.0) ? n_gas / n_ideal : 0.0;
         }
     }
+    if (gas.uses_matching())
+        std::cout << "QvdW matching: " << gas.outside_cells() << " cells outside the gas's (e, nB) domain\n";
+}
+
+std::vector<Cell> load_cells(const Surface& surface, const AnaOptions& opt, const DeltaFCoefficients& coeffs)
+{
+    std::vector<Cell> cells;
+    cells.reserve(surface.npoints);
+    for (int i = 0; i < surface.npoints; ++i) {
+        const FluidCell s = surface.get_cell(i);   // (T, mu) after apply_hadron_gas
+        Cell c;
+        c.index = i;
+        c.x = s.x; c.y = s.y; c.eta = s.eta;
+        c.tau = s.tau;
+        c.g_nn = opt.cartesian ? 1.0 : s.tau * s.tau;
+        c.T = s.T;
+        c.E = s.E;
+        c.P = s.P;
+        c.muB = s.muB; c.muS = s.muS; c.muQ = s.muQ;
+        c.Pi = opt.bulk ? s.bulk : 0.0;
+        c.u    = {s.ut, s.ux, s.uy, s.ueta};
+        c.dsig = {s.dsigma_t, s.dsigma_x, s.dsigma_y, s.dsigma_eta};
+        c.pi   = {s.shv_tt, s.shv_tx, s.shv_ty, s.shv_teta,
+                  s.shv_xx, s.shv_xy, s.shv_xeta,
+                  s.shv_yy, s.shv_yeta, s.shv_etaeta};
+        c.VB = {s.diff_B0, s.diff_Bx, s.diff_By, s.diff_Beta};
+        c.VQ = {s.diff_Q0, s.diff_Qx, s.diff_Qy, s.diff_Qeta};
+        c.VS = {s.diff_S0, s.diff_Sx, s.diff_Sy, s.diff_Seta};
+
+        const double udsig = dot_vc(c.u, c.dsig);
+        if (opt.skip_negative_udsigma && udsig <= 0.0) continue;
+        // In the LRF dsigma = (u.dsigma, dsigma_space), so |dsigma_space|^2 = (u.dsigma)^2 - dsigma.dsigma
+        c.dsig_envelope = std::abs(udsig)
+                        + std::sqrt(std::max(0.0, udsig * udsig - dot_cc(c.g_nn, c.dsig, c.dsig)));
+
+        if ((opt.bulk || opt.diffusion) && DeltaFCoefficients::in_grid(c.T, c.muB, c.muQ, c.muS)) {
+            if (opt.bulk && opt.bulk_ce)  c.ce_bulk   = coeffs.ce_bulk(c.T, c.muB, c.muQ, c.muS);
+            if (opt.bulk && !opt.bulk_ce) c.grad_bulk = coeffs.grad_bulk(c.T, c.muB, c.muQ, c.muS);
+            if (opt.diffusion)            c.grad_diffusion = coeffs.diffusion(c.T, c.muB, c.muQ, c.muS);
+        }
+        cells.push_back(c);
+    }
+    std::cout << "Cells used: " << cells.size() << " of " << surface.npoints << "\n";
     return cells;
 }

@@ -30,7 +30,7 @@ public:
     /// Spectrum of species `sp` at particle rapidity y.
     Spectrum spectrum(const Species& sp, double y) const;
 
-    /// Integrate a spectrum over pT (trapezoid) and phi.
+    /// Integrate a spectrum over pT (Simpson if n_pT is odd) and phi.
     Yield integrate(const Spectrum& s) const;
 
     /// Per-cell inward/outward Cooper-Frye flux of the equilibrium f0, written to `outname`.

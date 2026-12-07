@@ -12,6 +12,9 @@ std::vector<double> linspace(double a, double b, int n);
 /// Trapezoid weights for a uniform grid.
 std::vector<double> trapezoid_weights(const std::vector<double>& grid);
 
+/// Simpson weights for a uniform grid with an odd number of points (trapezoid otherwise).
+std::vector<double> simpson_weights(const std::vector<double>& grid);
+
 /// Everything main_ana reads from the config file (keys and defaults in options.cpp).
 /// The surface reader, the hadron gas and the delta-f tables read their own keys
 /// from the same file, exactly as in the sampler.

@@ -78,7 +78,7 @@ Spectrum CooperFrye::spectrum(const Species& sp, double y) const
 Yield CooperFrye::integrate(const Spectrum& s) const
 {
     // measure pT dpT dphi; phi is uniform and periodic
-    const std::vector<double> pT_w = trapezoid_weights(opt_.pT_grid);
+    const std::vector<double> pT_w = simpson_weights(opt_.pT_grid);
     const double dphi = 2.0 * M_PI / double(opt_.phi_grid.size());
     Yield yld;
     double pT_sum = 0.0;

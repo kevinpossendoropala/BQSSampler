@@ -28,6 +28,16 @@ std::vector<double> trapezoid_weights(const std::vector<double>& grid)
     return w;
 }
 
+std::vector<double> simpson_weights(const std::vector<double>& grid)
+{
+    if (grid.size() < 3 || grid.size() % 2 == 0) return trapezoid_weights(grid);
+    const double h = (grid.back() - grid.front()) / double(grid.size() - 1);
+    std::vector<double> w(grid.size());
+    for (size_t i = 0; i < grid.size(); ++i) w[i] = (i % 2 ? 4.0 : 2.0) * h / 3.0;
+    w.front() = w.back() = h / 3.0;
+    return w;
+}
+
 AnaOptions::AnaOptions(const Settings& cfg)
 {
     // ---- the surface ----
@@ -58,7 +68,7 @@ AnaOptions::AnaOptions(const Settings& cfg)
     }
 
     // ---- momentum grids ----
-    pT_grid = linspace(get_or(cfg, "pT_min", 0.0), get_or(cfg, "pT_max", 3.0), get_or(cfg, "n_pT", 60));
+    pT_grid = linspace(get_or(cfg, "pT_min", 0.0), get_or(cfg, "pT_max", 3.0), get_or(cfg, "n_pT", 61));
     const int n_phi = get_or(cfg, "n_phi", 48);
     phi_grid.resize(n_phi);
     for (int i = 0; i < n_phi; ++i) phi_grid[i] = 2.0 * M_PI * double(i) / double(n_phi);

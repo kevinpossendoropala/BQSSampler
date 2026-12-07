@@ -55,6 +55,7 @@ set(CORE_SOURCES
     src/particle.cpp
     src/particle_system.cpp
     src/qvdw_table.cpp
+    src/hadron_gas.cpp
     src/surface.cpp
     src/sampler.cpp
     src/numerical_integrator.cpp

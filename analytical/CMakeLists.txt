@@ -62,7 +62,7 @@ target_link_libraries(sampler_core PUBLIC OpenMP::OpenMP_CXX)
 # -----------------------------
 # Analytical executable
 # -----------------------------
-add_executable(ana main_ana.cpp)
+add_executable(ana main_ana.cpp options.cpp cell.cpp cooper_frye.cpp)
 
 target_include_directories(ana PRIVATE ${INC_DIR})
 

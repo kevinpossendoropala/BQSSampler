@@ -123,6 +123,7 @@ private:
 
     double pos_smearing;
     bool sample_negative;       // opt-in: also collect/write p.dSigma < 0 contributions
+    bool skip_negative_udsigma; // skip cells with u.dSigma <= 0 (default); false: sample their p.dSigma > 0 part too
 
 };
 

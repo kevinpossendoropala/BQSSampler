@@ -464,9 +464,11 @@ void Surface::integrate_charges() {
     // --- convective part int n_c u.dsigma and diffusive part int q_c.dsigma ---
     double B_conv = 0.0, S_conv = 0.0, Q_conv = 0.0;
     double B_diff = 0.0, S_diff = 0.0, Q_diff = 0.0;
+    // the same cells the sampler uses (it skips u.dsigma <= 0 unless skip_negative_udsigma is false)
+    const bool skip_negative_udsigma = !settings.has_key("skip_negative_udsigma") || settings.get_bool("skip_negative_udsigma");
     for (int i = 0; i < npoints; ++i) {
         const double udsig = u_dot_dsigma[i];
-        if (udsig <= 0.0) continue;
+        if (skip_negative_udsigma && udsig <= 0.0) continue;
         B_conv += rhoB[i] * udsig;
         S_conv += rhoS[i] * udsig;
         Q_conv += rhoQ[i] * udsig;

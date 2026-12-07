@@ -37,6 +37,7 @@ Sampler::Sampler(const Settings& settings): settings(settings)
     this->gen_pos_neg = std::mt19937(sampler_seed + 70000);
     pos_smearing = settings.has_key("position_smearing") ? settings.get_double("position_smearing") : 0.0;
     sample_negative = settings.has_key("sample_negative") && settings.get_bool("sample_negative");
+    skip_negative_udsigma = !settings.has_key("skip_negative_udsigma") || settings.get_bool("skip_negative_udsigma");
 
 
     hadron_gas.load(settings, tables_path);
@@ -81,7 +82,7 @@ void Sampler::sample_unconstrained(ParticleSystem& all_particles,
                        + surface.uy[icell] * surface.dsigma_y[icell]
                        + surface.ueta[icell] * surface.dsigma_eta[icell];
 
-        if (udsigma <= 0.0){
+        if (skip_negative_udsigma && udsigma <= 0.0){
             N_skip += 1.;
             continue;
         }
@@ -457,8 +458,10 @@ void Sampler::conserved_charge_sampling(ParticleSystem& particle_system, Surface
                        + surface.ux[icell] * surface.dsigma_x[icell]
                        + surface.uy[icell] * surface.dsigma_y[icell]
                        + surface.ueta[icell] * surface.dsigma_eta[icell];
-        if (udsigma <= 0.0) std::cout << "Skipping cell " << icell << " due to non-positive u dot dsigma: " << udsigma << std::endl;
-        if (udsigma <= 0.0) continue;
+        if (skip_negative_udsigma && udsigma <= 0.0) {
+            std::cout << "Skipping cell " << icell << " due to non-positive u dot dsigma: " << udsigma << std::endl;
+            continue;
+        }
 
         surface.N_baryons_cell[icell]               = baryons.calculate_particle_number(T, muB, muQ, muS, integrator);
         N_baryons_species_cell[icell]               = baryons.particle_species_number;
@@ -688,7 +691,7 @@ void Sampler::sample_cell_core(
                    + cell.ux * cell.dsigma_x
                    + cell.uy * cell.dsigma_y
                    + cell.ueta * cell.dsigma_eta;
-    if (udsigma <= 0.0) return;
+    if (skip_negative_udsigma && udsigma <= 0.0) return;
 
     double N_tot_cell = N_tot_mean;
 

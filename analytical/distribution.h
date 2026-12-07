@@ -71,7 +71,7 @@ inline double distribution(const Cell& c, const Species& sp, const Vec4& p, doub
 {
     const double p_dot_u = dot_vv(c.g_nn, p, c.u);
     const double mu = sp.B*c.muB + sp.S*c.muS + sp.Q*c.muQ;
-    if (p_dot_u <= mu) return 0.0;
+    if (sp.sign < 0.0 && p_dot_u <= mu) return 0.0;   // bosons: no state below the chemical potential
 
     const double f0 = feq((p_dot_u - mu) / c.T, sp.sign);
     if (!use_deltaf) return f0;

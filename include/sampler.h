@@ -108,9 +108,7 @@ private:
     Table2D max_w_table;
     Table2D max_w_table_massive;
 
-    Table4D deltaf_table;
-    Table4D ce_bulk_table;          // Chapman-Enskog bulk coefficients (delta_f_bulk_form ce)
-    bool bulk_form_ce = false;
+    DeltaFCoefficients deltaf_coeffs;   // Grad and Chapman-Enskog delta-f coefficient tables
 
     //sampled particle vectors
     std::vector< std::vector <Particle> > sampled_particles;

@@ -5,7 +5,7 @@
 #include "lrf.h"
 #include "integrands.h"
 #include "settings.h"
-#include "tables.h"
+#include "deltaf_coefficients.h"
 
 // ======================================================
 // Subfunctions: each one handles its own boosting
@@ -55,40 +55,26 @@ inline double df_shear(
 // E_p is the particle energy in the LRF (= u.p = pLRF[0]),
 // NOT the cell energy density.
 inline double df_bulk(
-    Table4D& table,
+    const DeltaFCoefficients& coeffs,
     double T,
     double E_p,
     double mass,
     const ThermalParams& thermal_params,
     double Pi
 ) {
-
-    //calcualte interpolated value from table
     double mub = thermal_params.alphaB * T;
     double muq = thermal_params.alphaQ * T;
     double mus = thermal_params.alphaS * T;
-    //print mub,muq,mus, T
-   // std::cout << "Calculating bulk delta-f coefficients for T=" << T << " GeV, muB=" << mub << " GeV, muQ=" << muq << " GeV, muS=" << mus << " GeV." << std::endl;
 
-    // delta-f coefficient table grid: T in [0.1, 0.3] GeV, muB/muQ/muS in [-2, 2] GeV.
-    // Outside the grid the table interpolation throws out_of_range, so fall back to no
-    // correction (consistent with the diffusion guard). Endpoints are kept in-bounds.
-    if (T < 0.1 || T > 0.3 ||
-        std::abs(mub) > 2.0 || std::abs(muq) > 2.0 || std::abs(mus) > 2.0) {
-        // Out of table grid: fall back to no correction. (No print here — this is
-        // called per sampled particle, so a warning would flood stdout.)
-        return 0.0;
-    }
-    double A_T = table.interpolate(mub,muq,mus,T, 0);
-    double A_E = table.interpolate(mub,muq,mus,T, 1);
-    double A_B_baryon = table.interpolate(mub,muq,mus,T, 2);
-    double A_B_charge = table.interpolate(mub,muq,mus,T, 3);
-    double A_B_strange = table.interpolate(mub,muq,mus,T, 4);
+    // Outside the coefficient table: no correction. (No print here: this is called
+    // per sampled particle, so a warning would flood stdout.)
+    if (!DeltaFCoefficients::in_grid(T, mub, muq, mus)) return 0.0;
+    const GradBulk A = coeffs.grad_bulk(T, mub, muq, mus);
 
-    double delta_f = A_T*Pi*mass*mass + A_E*Pi*E_p*E_p
-                     + A_B_baryon*Pi*E_p*thermal_params.baryon
-                     + A_B_charge*Pi*E_p*thermal_params.charge
-                     + A_B_strange*Pi*E_p*thermal_params.strange;
+    double delta_f = A.A_T*Pi*mass*mass + A.A_E*Pi*E_p*E_p
+                     + A.A_b*Pi*E_p*thermal_params.baryon
+                     + A.A_q*Pi*E_p*thermal_params.charge
+                     + A.A_s*Pi*E_p*thermal_params.strange;
 
     return delta_f;
 }
@@ -96,7 +82,7 @@ inline double df_bulk(
 // --- Bulk correction, Chapman-Enskog (RTA) form (delta_f_bulk_form ce, 2026-09-28) ---
 // delta f / (f0 f0~) = Pi [ C_m m^2/E_p + C_E E_p + C_b b + C_q q + C_s s ], E_p = u.p in the LRF.
 inline double df_bulk_ce(
-    Table4D& table,
+    const DeltaFCoefficients& coeffs,
     double T,
     double E_p,
     double mass,
@@ -107,17 +93,10 @@ inline double df_bulk_ce(
     double muq = thermal_params.alphaQ * T;
     double mus = thermal_params.alphaS * T;
     // same grid and out-of-grid fallback as the Grad table
-    if (T < 0.1 || T > 0.3 ||
-        std::abs(mub) > 2.0 || std::abs(muq) > 2.0 || std::abs(mus) > 2.0) {
-        return 0.0;
-    }
-    const double C_m = table.interpolate(mub, muq, mus, T, 0);
-    const double C_E = table.interpolate(mub, muq, mus, T, 1);
-    const double C_b = table.interpolate(mub, muq, mus, T, 2);
-    const double C_q = table.interpolate(mub, muq, mus, T, 3);
-    const double C_s = table.interpolate(mub, muq, mus, T, 4);
-    return Pi * (C_m * mass * mass / E_p + C_E * E_p
-                 + C_b * thermal_params.baryon + C_q * thermal_params.charge + C_s * thermal_params.strange);
+    if (!DeltaFCoefficients::in_grid(T, mub, muq, mus)) return 0.0;
+    const CEBulk C = coeffs.ce_bulk(T, mub, muq, mus);
+    return Pi * (C.C_m * mass * mass / E_p + C.C_E * E_p
+                 + C.C_b * thermal_params.baryon + C.C_q * thermal_params.charge + C.C_s * thermal_params.strange);
 }
 
 // --- Diffusion correction
@@ -127,7 +106,7 @@ inline double df_bulk_ce(
 // below are taken with the covariant (negative Euclidean) sign.
 inline double df_diffusion(
     LRF& lrf,
-    Table4D& deltaf_table,
+    const DeltaFCoefficients& coeffs,
     const double pLRF[4],
     double tau_squared,
     double E,
@@ -142,15 +121,8 @@ inline double df_diffusion(
     double muQ = thermal_params.alphaQ * T;
     double muS = thermal_params.alphaS * T;
 
-    // delta-f coefficient table grid: T in [0.1, 0.3] GeV, muB/muQ/muS in [-2, 2] GeV.
-    // Outside the grid the table interpolation throws out_of_range; fall back to no
-    // correction. Endpoints are kept in-bounds.
-    if (T < 0.1 || T > 0.3 ||
-        std::abs(muB) > 2.0 || std::abs(muQ) > 2.0 || std::abs(muS) > 2.0) {
-        // Out of table grid: fall back to no correction. (No print here — this is
-        // called per sampled particle, so a warning would flood stdout.)
-        return 0.0;
-    }
+    // Outside the coefficient table: no correction.
+    if (!DeltaFCoefficients::in_grid(T, muB, muQ, muS)) return 0.0;
 
     double Vb_x_lrf, Vb_y_lrf, Vb_z_lrf;
     double Vq_x_lrf, Vq_y_lrf, Vq_z_lrf;
@@ -168,29 +140,21 @@ inline double df_diffusion(
         Vs_x_lrf, Vs_y_lrf, Vs_z_lrf
     );
 
-    double A_V_bb = deltaf_table.interpolate(muB, muQ, muS, T, 5);
-    double A_V_bq = deltaf_table.interpolate(muB, muQ, muS, T, 6);
-    double A_V_bs = deltaf_table.interpolate(muB, muQ, muS, T, 7);
-    double A_V_qq = deltaf_table.interpolate(muB, muQ, muS, T, 8);
-    double A_V_qs = deltaf_table.interpolate(muB, muQ, muS, T, 9);
-    double A_V_ss = deltaf_table.interpolate(muB, muQ, muS, T, 10);
-    double A_q_b = deltaf_table.interpolate(muB, muQ, muS, T, 11);
-    double A_q_q = deltaf_table.interpolate(muB, muQ, muS, T, 12);
-    double A_q_s = deltaf_table.interpolate(muB, muQ, muS, T, 13);
+    const GradDiffusion A = coeffs.diffusion(T, muB, muQ, muS);
 
-    double C_V_bx = A_V_bb * Vb_x_lrf + A_V_bq * Vq_x_lrf + A_V_bs * Vs_x_lrf;
-    double C_V_by = A_V_bb * Vb_y_lrf + A_V_bq * Vq_y_lrf + A_V_bs * Vs_y_lrf;
-    double C_V_bz = A_V_bb * Vb_z_lrf + A_V_bq * Vq_z_lrf + A_V_bs * Vs_z_lrf;
-    double C_V_qx = A_V_bq * Vb_x_lrf + A_V_qq * Vq_x_lrf + A_V_qs * Vs_x_lrf;
-    double C_V_qy = A_V_bq * Vb_y_lrf + A_V_qq * Vq_y_lrf + A_V_qs * Vs_y_lrf;
-    double C_V_qz = A_V_bq * Vb_z_lrf + A_V_qq * Vq_z_lrf + A_V_qs * Vs_z_lrf;  
-    double C_V_sx = A_V_bs * Vb_x_lrf + A_V_qs * Vq_x_lrf + A_V_ss * Vs_x_lrf;
-    double C_V_sy = A_V_bs * Vb_y_lrf + A_V_qs * Vq_y_lrf + A_V_ss * Vs_y_lrf;
-    double C_V_sz = A_V_bs * Vb_z_lrf + A_V_qs * Vq_z_lrf + A_V_ss * Vs_z_lrf;
+    double C_V_bx = A.A_V_bb * Vb_x_lrf + A.A_V_bq * Vq_x_lrf + A.A_V_bs * Vs_x_lrf;
+    double C_V_by = A.A_V_bb * Vb_y_lrf + A.A_V_bq * Vq_y_lrf + A.A_V_bs * Vs_y_lrf;
+    double C_V_bz = A.A_V_bb * Vb_z_lrf + A.A_V_bq * Vq_z_lrf + A.A_V_bs * Vs_z_lrf;
+    double C_V_qx = A.A_V_bq * Vb_x_lrf + A.A_V_qq * Vq_x_lrf + A.A_V_qs * Vs_x_lrf;
+    double C_V_qy = A.A_V_bq * Vb_y_lrf + A.A_V_qq * Vq_y_lrf + A.A_V_qs * Vs_y_lrf;
+    double C_V_qz = A.A_V_bq * Vb_z_lrf + A.A_V_qq * Vq_z_lrf + A.A_V_qs * Vs_z_lrf;  
+    double C_V_sx = A.A_V_bs * Vb_x_lrf + A.A_V_qs * Vq_x_lrf + A.A_V_ss * Vs_x_lrf;
+    double C_V_sy = A.A_V_bs * Vb_y_lrf + A.A_V_qs * Vq_y_lrf + A.A_V_ss * Vs_y_lrf;
+    double C_V_sz = A.A_V_bs * Vb_z_lrf + A.A_V_qs * Vq_z_lrf + A.A_V_ss * Vs_z_lrf;
 
-    double C_Q_x = A_q_b * Vb_x_lrf + A_q_q * Vq_x_lrf + A_q_s * Vs_x_lrf;
-    double C_Q_y = A_q_b * Vb_y_lrf + A_q_q * Vq_y_lrf + A_q_s * Vs_y_lrf;
-    double C_Q_z = A_q_b * Vb_z_lrf + A_q_q * Vq_z_lrf + A_q_s * Vs_z_lrf;
+    double C_Q_x = A.A_q_b * Vb_x_lrf + A.A_q_q * Vq_x_lrf + A.A_q_s * Vs_x_lrf;
+    double C_Q_y = A.A_q_b * Vb_y_lrf + A.A_q_q * Vq_y_lrf + A.A_q_s * Vs_y_lrf;
+    double C_Q_z = A.A_q_b * Vb_z_lrf + A.A_q_q * Vq_z_lrf + A.A_q_s * Vs_z_lrf;
 
     // Covariant contraction in the LRF: C_V^mu p_<mu> = g_{ij} C_V^i p^j = - C_V^i p^i
     // (V^mu is contravariant and g_{ij} = -delta_{ij}), so each spatial dot carries a minus.
@@ -210,7 +174,7 @@ inline double df_diffusion(
 // ======================================================
 inline double df_corrections(
     const Settings& settings,
-    Table4D& coefficients_table,
+    const DeltaFCoefficients& coeffs,
     LRF& lrf,
     double tau_squared,
     const double pLRF[4],
@@ -220,9 +184,7 @@ inline double df_corrections(
     double P,
     double mass,
     const ThermalParams& thermal_params,
-    const DissipativeParams& diss_params,
-    Table4D* ce_bulk_table = nullptr      // non-null: Chapman-Enskog bulk form instead of Grad (14-moment)
-
+    const DissipativeParams& diss_params
 ) {
 
 
@@ -241,20 +203,14 @@ inline double df_corrections(
         df_total += df_s;
     }
     if (settings.get_bool("delta_f_bulk")) {
-        double df_b = ce_bulk_table
-            ? df_bulk_ce(*ce_bulk_table, T, pLRF[0], mass, thermal_params, diss_params.bulk)
-            : df_bulk(
-            coefficients_table,
-            T,
-            pLRF[0],
-            mass,
-            thermal_params,
-            diss_params.bulk
-        );
+        // Chapman-Enskog form (delta_f_bulk_form ce) or Grad (14-moment)
+        double df_b = coeffs.bulk_is_ce()
+            ? df_bulk_ce(coeffs, T, pLRF[0], mass, thermal_params, diss_params.bulk)
+            : df_bulk(coeffs, T, pLRF[0], mass, thermal_params, diss_params.bulk);
         df_total += df_b;
     }
     if (settings.get_bool("delta_f_diffusion")) {
-        double df_d = df_diffusion(lrf, coefficients_table, pLRF, tau_squared, E, T,thermal_params, 
+        double df_d = df_diffusion(lrf, coeffs, pLRF, tau_squared, E, T,thermal_params, 
                                    diss_params.q_B0, diss_params.q_Bx, diss_params.q_By, diss_params.q_Beta,
                                    diss_params.q_S0, diss_params.q_Sx, diss_params.q_Sy, diss_params.q_Seta,
                                    diss_params.q_Q0, diss_params.q_Qx, diss_params.q_Qy, diss_params.q_Qeta);

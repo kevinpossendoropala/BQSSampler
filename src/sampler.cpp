@@ -22,14 +22,7 @@ Sampler::Sampler(const Settings& settings): settings(settings)
     std::string tables_path = settings.get_string("tables_path");
     max_w_table.load_from_file(tables_path + "/max_w_table.dat");
     max_w_table_massive.load_from_file(tables_path + "/max_w_table_massive.dat");
-    deltaf_table.load_from_file(tables_path + "/grad_coeffs.dat", 14); 
-    if (settings.has_key("delta_f_bulk_form") && settings.get_string("delta_f_bulk_form") == "ce") {
-        ce_bulk_table.load_from_file(tables_path + "/ce_coeffs.dat", 22, {0, 1, 2, 3, 4});   // keep C_m, C_E, C_b, C_q, C_s
-        bulk_form_ce = true;
-        std::cout << "Bulk delta-f form: Chapman-Enskog (tables/ce_coeffs.dat)" << std::endl;
-    } else if (settings.has_key("delta_f_bulk_form") && settings.get_string("delta_f_bulk_form") != "grad") {
-        throw std::runtime_error("delta_f_bulk_form must be grad or ce");
-    }
+    deltaf_coeffs.load(settings, tables_path);
     accepted = 0;
     tries = 0;
     nabove = 0;
@@ -800,7 +793,7 @@ void Sampler::sample_cell_core(
                             - Q * muQ
                             - S * muS) / T) + group.theta[sampled_index]);
         double delta_f = feq*(1.-group.theta[sampled_index]*feq/group.spin_degeneracy[sampled_index])
-                            *df_corrections(settings,deltaf_table ,lrf, tau_squared, sampled_pLRF, T, E_cell,s0_cell, P_cell, mass,sampled_params ,diss_params, bulk_form_ce ? &ce_bulk_table : nullptr);
+                            *df_corrections(settings, deltaf_coeffs, lrf, tau_squared, sampled_pLRF, T, E_cell,s0_cell, P_cell, mass,sampled_params ,diss_params);
 
         //normalize delta_f
         if (settings.get_bool("normalize_deltaf")) {

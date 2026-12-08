@@ -56,19 +56,16 @@ public:
         uperp =  sqrt(ux * ux  +  uy * uy);
         utperp = sqrt(1.0  +  ux * ux  +  uy * uy);
 
-        double sinh_eta = tau * ueta / utperp;
+        // Longitudinal boost of the basis. Cartesian coordinates are the Milne
+        // formulas with tau -> 1 (ueta is then u^z, and the metric is -1).
+        const double tau_basis = (coordinate_system == "hyperbolic") ? tau : 1.0;
+        double sinh_eta = tau_basis * ueta / utperp;
         double cosh_eta = ut / utperp;
 
-        xt = 0;
-        zt = 0.0;
-        xeta =0.0;
-        zeta = 1.0;
-        if (coordinate_system == "hyperbolic") {
-            xt = uperp * cosh_eta;
-            zt = sinh_eta;
-            xeta = uperp * sinh_eta / tau;
-            zeta = cosh_eta / tau;
-        }
+        xt = uperp * cosh_eta;
+        zt = sinh_eta;
+        xeta = uperp * sinh_eta / tau_basis;
+        zeta = cosh_eta / tau_basis;
 
         xx = 1.0;
         yx = 0.0;

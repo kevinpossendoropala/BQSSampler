@@ -26,19 +26,27 @@ struct GradDiffusion {
 
 /**
  * The delta-f coefficient tables on their (muB, muQ, muS, T) grid:
- *   <tables_path>/grad_coeffs.dat   Grad bulk and diffusion, always loaded
- *   <tables_path>/ce_coeffs.dat     Chapman-Enskog bulk, loaded if delta_f_bulk_form is ce
+ *   <tables_path>/grad_coeffs[_<label>].dat   Grad bulk and diffusion, always loaded
+ *   <tables_path>/ce_coeffs[_<label>].dat     Chapman-Enskog bulk, loaded if delta_f_bulk_form is ce
+ * <label> is the value of delta_f_charges (the generator's charge_label), if given.
  * The sampler and the analytical Cooper-Frye code both read them through this class.
  */
 class DeltaFCoefficients {
 public:
     void load(const Settings& settings, const std::string& tables_path) {
-        grad_table_.load_from_file(tables_path + "/grad_coeffs.dat", 14);
+        // delta_f_charges <label>: the tables written by deltaf_coeff_generator with
+        // charge_label <label>, i.e. matched to those charges only (B, BS or BSQ).
+        // Without the key: grad_coeffs.dat and ce_coeffs.dat.
+        const std::string suffix = settings.has_key("delta_f_charges") ? "_" + settings.get_string("delta_f_charges") : "";
+        const std::string grad_file = tables_path + "/grad_coeffs" + suffix + ".dat";
+        const std::string ce_file = tables_path + "/ce_coeffs" + suffix + ".dat";
+        grad_table_.load_from_file(grad_file, 14);
+        std::cout << "Delta-f coefficients: " << grad_file << std::endl;
         const std::string form = settings.has_key("delta_f_bulk_form") ? settings.get_string("delta_f_bulk_form") : "grad";
         if (form == "ce") {
-            ce_table_.load_from_file(tables_path + "/ce_coeffs.dat", 22, {0, 1, 2, 3, 4});   // keep C_m, C_E, C_b, C_q, C_s
+            ce_table_.load_from_file(ce_file, 22, {0, 1, 2, 3, 4});   // keep C_m, C_E, C_b, C_q, C_s
             bulk_is_ce_ = true;
-            std::cout << "Bulk delta-f form: Chapman-Enskog (tables/ce_coeffs.dat)" << std::endl;
+            std::cout << "Bulk delta-f form: Chapman-Enskog (" << ce_file << ")" << std::endl;
         } else if (form != "grad") {
             throw std::runtime_error("delta_f_bulk_form must be grad or ce");
         }

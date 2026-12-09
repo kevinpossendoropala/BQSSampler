@@ -1,0 +1,114 @@
+# R2 diffusion scan round 4, 2026-12-02: T2_0p1_cs2_dt025 / fixed (constant_over_T2, cattaneo v0^2 cs2, dt 0.025)
+initial_conditions:
+  type: ICCING
+  coordinate_system: hyperbolic
+  file: densities0.dat   # the initial condition of CCAKE tests/physics/pbpb_2d
+  t0: 0.6
+  dimension: 2
+  input_as_entropy: false
+parameters:
+  smoothing_length_mode: constant
+  neighbor_backend: verlet
+  variable_h_conservation: symmetric
+  eta_h: 1.3
+  dt: 0.025
+  h_T: 0.3
+  h_eta: 0.3
+  rk_order: 2
+  kernel_type: cubic_spline
+  energy_cutoff: 0.15
+  max_tau: 20.0
+  buffer_particles:
+    enabled: false
+    circular: false
+    padding_thickness: 0.1
+eos:
+  type: table
+  path: tables   # Houston EoS, Zenodo record 6829115
+  preinverted_eos_path: default
+  online_inverter_enabled: true
+  normalize_by_T: true
+  restrict_mu_T_ratios: true
+  prohibit_unstable_cs2: true
+particlization:
+  enabled: true
+  type: fixed_T
+  T: 150
+hydro:
+  baryon_charge_enabled: true
+  strange_charge_enabled: true
+  electric_charge_enabled: true
+  viscous_parameters:
+    diffusion:
+      input_initial_diffusion: false
+      mode: constant_over_T2
+      constant_kappa_over_T2:
+      - - 0.1
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.1
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.1
+      relaxation_mode: cattaneo
+      wave_speed_sq: 0.0
+      tau_q_max_over_T: 1000.0
+    bulk:
+      bulk_from_trace: false
+      constant_zeta_over_s: 0.08
+      cs2_dependent_zeta_A: 1.67552
+      cs2_dependent_zeta_p: 2.0
+      mode: cs2_dependent
+      critical_scaling_bulk: false
+      modulate_with_tanh: false
+      relaxation_mode: default
+      delta_PiPi_mode: israel-stewart
+      lambda_Pipi_mode: disabled
+      phi1_mode: disabled
+      phi3_mode: disabled
+    shear:
+      input_initial_shear: false
+      constant_eta_over_s: 0.08
+      mode: constant
+      relaxation_mode: default
+      use_vorticity: false
+      delta_pipi_mode: default
+      tau_pipi_mode: disabled
+      lambda_piPi_mode: disabled
+      phi6_mode: disabled
+      phi7_mode: disabled
+  jets:
+    type: disabled
+    Energy_scaling: 0
+    Path_Length_scaling: 4
+    Fluctuation_parameter: 0
+    input_mode: hardcoded
+    pT: 100.0
+    phi: 0.0
+    rapidity: 0.0
+    x0: 0.0
+    y0: 0.0
+    eta0: 0.0
+    sampling:
+      njet: 200000
+      sample_rapidity: false
+      rapidity_max: 1.0
+  source:
+    type: disabled
+    model: BBMG
+    normalization: 1.0
+    smearing_radius: 0.5
+    enable_baryon: false
+    enable_strangeness: false
+    enable_electric: false
+output:
+  print_conservation_state: true
+  calculate_observables: false
+  hdf_evolution: false
+  txt_evolution: true
+  jet_evolution: false
+  check_causality: true
+  evolution_stride: 4
+  get_neighbors: false

@@ -1,0 +1,149 @@
+# Physics checks of BQSSampler (tests/physics/README.md).
+#
+# Every check samples a freeze-out surface with particlizer and compares the
+# result with something independent:
+#   kind analytical  the analytical Cooper-Frye integral of the same surface (ana),
+#                    species by species (tests/physics/compare.py)
+#   kind conserved   the net charges of every event against the conservation target
+#   kind generator   the delta-f table generator against the shipped table
+#
+# sampler: config keys of particlizer for this check (on top of `defaults`).
+# tables:  grad  the shipped Grad table (tables/grad_coeffs.dat.part_*, assembled)
+#          ce    also the Chapman-Enskog table, made by build_df_coeff (generator)
+# capped:  what --capped changes (coverage runs: a few events, a small grid).
+
+defaults:
+  sampler:
+    mode: ccakev2
+    coordinate_system: hyperbolic
+    use_mub: "true"
+    use_mus: "true"
+    use_muq: "true"
+    force_temperature: "false"
+    temperature: "0.150"
+    sampling_method: regular
+    delta_f_shear: "false"
+    delta_f_bulk: "false"
+    delta_f_diffusion: "false"
+    normalize_deltaf: "true"
+    sample_negative: "true"
+    y_max: "1.0"
+    position_smearing: "0.0"
+  analytical:
+    pids: 211 -211 321 -321 2212 -2212 3122
+    y: "0.0"
+    pT_min: "0.0"
+    pT_max: "3.0"
+    n_pT: "31"
+    n_phi: "24"
+    eta_min: "-5.0"
+    eta_max: "5.0"
+    n_eta_trap: "40"
+  capped:
+    samples: 2
+    analytical: {n_pT: "5", n_phi: "4", n_eta_trap: "4", pids: "211 2212"}
+
+surfaces:
+  # One Pb+Pb 5.02 TeV event (2+1D, TRENTo+ICCING, B/S/Q) evolved by CCAKE with B/S/Q
+  # diffusion; pbpb_2d/README.md has where it comes from.
+  pbpb_2d:
+    file: pbpb_2d/freeze_out.dat.xz
+    sha256: 1df4343dcc81c20233a42193947034c5a83b95b21d94e808496d3bb3ea333d8f
+    dimension: 2
+    eos_column: "true"
+  # Made by run_check.py: one cell at rest, V = 1000 fm^3, T = 150 MeV, mu_B = 200 MeV.
+  static_cell:
+    generated: static_cell
+    dimension: 2
+    eos_column: "false"
+
+grad_table:
+  sha256: 3c9187d8d11482c56c1ce8ca6e9ff3341bce991912bbf5c0dad17e982e44c9e8
+
+# The generator's grid: every point is a point of the shipped table (whose steps are
+# 0.004 GeV in T and 2/15 GeV in each mu), so the two can be compared point by point.
+generator:
+  charge_label: BSQ
+  T: [0.10, 0.30, 11]
+  mu: [-2.0, 2.0, 7]
+
+checks:
+  static_cell:
+    kind: analytical
+    surface: static_cell
+    tables: grad
+    samples: 1000
+    sampler: {seed: "101"}
+
+  pbpb_2d_ideal:
+    kind: analytical
+    surface: pbpb_2d
+    tables: grad
+    samples: 200
+    sampler: {seed: "201"}
+
+  pbpb_2d_shear:
+    kind: analytical
+    surface: pbpb_2d
+    tables: grad
+    samples: 200
+    sampler: {seed: "202", delta_f_shear: "true"}
+
+  pbpb_2d_bulk:
+    kind: analytical
+    surface: pbpb_2d
+    tables: grad
+    samples: 200
+    sampler: {seed: "203", delta_f_bulk: "true"}
+
+  pbpb_2d_bulk_ce:
+    kind: analytical
+    surface: pbpb_2d
+    tables: ce
+    samples: 200
+    sampler: {seed: "204", delta_f_bulk: "true", delta_f_bulk_form: ce, delta_f_charges: BSQ}
+
+  pbpb_2d_diffusion:
+    kind: analytical
+    surface: pbpb_2d
+    tables: grad
+    samples: 200
+    sampler: {seed: "205", delta_f_diffusion: "true"}
+
+  # the same with the surface's diffusion currents multiplied by 100: at the surface's own
+  # strength (kappa/T^2 = 0.1) the diffusion delta-f moves the yields by less than 0.1%
+  pbpb_2d_diffusion_x100:
+    kind: analytical
+    surface: pbpb_2d
+    scale_diffusion: 100
+    tables: grad
+    samples: 200
+    sampler: {seed: "209", delta_f_diffusion: "true"}
+
+  pbpb_2d_all:
+    kind: analytical
+    surface: pbpb_2d
+    tables: grad
+    samples: 200
+    sampler: {seed: "206", delta_f_shear: "true", delta_f_bulk: "true", delta_f_diffusion: "true"}
+
+  pbpb_2d_all_nonorm:
+    kind: analytical
+    surface: pbpb_2d
+    tables: grad
+    samples: 200
+    sampler: {seed: "207", delta_f_shear: "true", delta_f_bulk: "true", delta_f_diffusion: "true",
+              normalize_deltaf: "false"}
+
+  pbpb_2d_conserved:
+    kind: conserved
+    surface: pbpb_2d
+    tables: grad
+    samples: 50
+    sampler: {seed: "208", y_max: "0.5", sample_negative: "false", delta_f_shear: "true",
+              delta_f_bulk: "true", delta_f_diffusion: "true"}
+    methods: [conserved_charge, conserved_baryon]
+
+  generator:
+    kind: generator
+    tables: grad

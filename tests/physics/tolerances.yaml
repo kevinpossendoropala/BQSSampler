@@ -1,0 +1,4 @@
+# Tolerances of the physics checks: <check>: {largest_abs_pull: X, smallest_p_pT: Y}.
+# Empty on purpose: the limits are for the maintainers to choose after the first results.
+# Without an entry a quantity is measured and shown, not judged.
+{}

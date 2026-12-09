@@ -1,0 +1,129 @@
+# Physics checks: the sampler against the analytical Cooper-Frye integral of the same
+# surface, exact charge conservation of the conserved modes, and the delta-f table
+# generator against the shipped table (tests/physics/README.md). Nightly, by hand, and on
+# pull requests that change the code or the tables. Not part of "CI result": a check
+# fails only on a failed run, a malformed output, a wrong checksum, a broken conservation
+# or a quantity outside a tolerance of tests/physics/tolerances.yaml (empty for now).
+#
+# Schedules run only on the default branch.
+name: Physics checks
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "src/**"
+      - "include/**"
+      - "analytical/**"
+      - "deltaf_coeff_generator/**"
+      - "tables/**"
+      - "CMakeLists.txt"
+      - "tests/CMakeLists.txt"
+      - "tests/physics/**"
+      - ".github/workflows/physics.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: physics-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CC: gcc-13
+      CXX: g++-13
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/tables/grad_coeffs.dat.part_*
+            !/logs/
+
+      # One portable build (x86-64-v3) for every check job: they may run on other CPUs.
+      - name: Build particlizer, ana and build_df_coeff
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBQSSAMPLER_ARCH=x86-64-v3 -DBQSSAMPLER_TESTING=ON
+          cmake --build build -j "$(nproc)" --target particlizer ana build_df_coeff
+          mkdir bin
+          cp build/particlizer build/tests/ana build/tests/build_df_coeff bin/
+
+      - name: Keep the programs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programs
+          retention-days: 3
+          path: bin/
+
+  check:
+    name: ${{ matrix.check }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        check:
+          - static_cell
+          - pbpb_2d_ideal
+          - pbpb_2d_shear
+          - pbpb_2d_bulk
+          - pbpb_2d_bulk_ce
+          - pbpb_2d_diffusion
+          - pbpb_2d_diffusion_x100
+          - pbpb_2d_all
+          - pbpb_2d_all_nonorm
+          - pbpb_2d_conserved
+          - generator
+    steps:
+      # the full checkout: the shipped Grad table is assembled from its parts
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Python packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-numpy python3-scipy python3-yaml
+
+      - name: Get the programs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+          path: build
+
+      - name: Run and compare
+        env:
+          CHECK: ${{ matrix.check }}
+        run: |
+          mkdir -p build/tests
+          mv build/ana build/build_df_coeff build/tests/
+          chmod +x build/particlizer build/tests/ana build/tests/build_df_coeff
+          python3 tests/physics/run_check.py --bin build --work runs --threads "$(nproc)" \
+            --report "$GITHUB_STEP_SUMMARY" "$CHECK"
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: physics-${{ matrix.check }}
+          retention-days: 14
+          if-no-files-found: ignore
+          path: |
+            runs/*/result.json
+            runs/*/config.cfg
+            runs/*/*.log
+            runs/*/*/config.cfg
+            runs/*/*/*.log
+            runs/*/ana_yields.dat

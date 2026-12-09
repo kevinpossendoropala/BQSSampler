@@ -1,0 +1,24 @@
+# Settings for Codecov (https://docs.codecov.com/docs/codecov-yaml).
+#
+# Coverage is shown for the lines a pull request changes ("patch") and for the
+# total ("project"). Both are informational: no target has been chosen, so they
+# never fail a pull request. To enforce one, replace `informational: true` under
+# patch by, e.g., `target: 80%`.
+coverage:
+  status:
+    project:
+      default:
+        informational: true
+    patch:
+      default:
+        informational: true
+
+comment:
+  layout: "condensed_header, diff, files"
+  require_changes: false
+
+# Only the code the tests measure; the report is already limited to it.
+ignore:
+  - "tests"
+  - "utils"
+  - "qvdw_table_generator"

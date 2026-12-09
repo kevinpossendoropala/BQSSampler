@@ -1,0 +1,200 @@
+# Builds BQSSampler and runs its tests on every pull request and push to main.
+#
+# The job named "CI result" is the one to require in the branch rules: it is
+# green only when every job it depends on is green.
+#
+# To run the same locally, see tests/README.md.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run that was still going.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build-test:
+    name: build-test (${{ matrix.compiler }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: gcc-13
+            cc: gcc-13
+            cxx: g++-13
+          - compiler: clang-18
+            cc: clang-18
+            cxx: clang++-18
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
+      COMPILER: ${{ matrix.compiler }}
+    steps:
+      # The tests do not need the 535 MB delta-f table (tables/grad_coeffs.dat.part_*)
+      # or the old logs, so they are left out of the checkout.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2  # the base commit is needed to see which lines a pull request changed
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/tables/grad_coeffs.dat.part_*
+            !/logs/
+
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libomp-18-dev \
+            python3-numpy python3-pytest python3-scipy python3-yaml
+
+      # x86-64-v3 instead of the default 'native': the binaries are meant to run on
+      # any of GitHub's machines.
+      - name: Configure
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBQSSAMPLER_ARCH=x86-64-v3 \
+            -DBQSSAMPLER_TESTING=ON
+
+      - name: Build
+        id: build
+        run: cmake --build build -j "$(nproc)" 2>&1 | tee build.log
+
+      # Tests labelled "quarantine" (the KnownIssue suite) document problems that
+      # were reported and are not fixed yet; they run in their own step below.
+      - name: Test
+        id: test
+        run: ctest --test-dir build --output-on-failure -j "$(nproc)" -LE quarantine --output-junit junit.xml
+
+      # Expected to fail; shown in the summary, never blocking. A test here that
+      # starts to pass is flagged there, so it can move back into the main suite.
+      - name: Known issues (not blocking)
+        if: always() && steps.build.outcome == 'success'
+        continue-on-error: true
+        run: ctest --test-dir build -j "$(nproc)" -L quarantine --output-junit junit-known.xml
+
+      # The build a user gets with no options (native, link-time optimisation), and
+      # the two programs that have their own CMake projects. Compile checks only.
+      - name: Default build and standalone projects
+        if: matrix.compiler == 'gcc-13'
+        run: |
+          cmake -S . -B build-default
+          cmake --build build-default -j "$(nproc)"
+          cmake -S analytical -B build-analytical
+          cmake --build build-analytical -j "$(nproc)"
+          cmake -S deltaf_coeff_generator -B build-generator
+          cmake --build build-generator -j "$(nproc)"
+
+      - name: Summary
+        if: always()
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          annotate=()
+          if [ "$EVENT" = "pull_request" ]; then annotate=(--annotate-diff "HEAD^1"); fi
+          python3 ci/summarize.py --title "$COMPILER" \
+            --build-log build.log --build-dir build \
+            --junit "build/junit.xml=tests" \
+            --known-issues build/junit-known.xml \
+            --output "$GITHUB_STEP_SUMMARY" "${annotate[@]}"
+
+      - name: Keep logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-${{ matrix.compiler }}
+          retention-days: 14
+          if-no-files-found: ignore
+          path: |
+            build.log
+            build/junit*.xml
+            build/Testing/Temporary/LastTest.log
+
+  python:
+    name: python
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/tables/grad_coeffs.dat.part_*
+            !/logs/
+
+      - name: Install Python packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-numpy python3-pytest python3-scipy python3-yaml
+
+      - name: Test the scripts
+        run: python3 -m pytest tests/python -q
+
+  lint:
+    name: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the tools
+        run: |
+          pipx install pre-commit==4.7.0
+          pipx install ruff==0.17.6
+
+      # The hooks of .pre-commit-config.yaml. They only look at the test and CI files.
+      - name: Hooks
+        run: pre-commit run --all-files --show-diff-on-failure
+
+      - name: Workflow files
+        run: ci/actionlint.sh
+
+      # Not enforced: what ruff finds in the older scripts, for information.
+      - name: Lint backlog of the older scripts
+        if: always()
+        run: |
+          {
+            echo "## Python lint backlog (not enforced)"
+            echo
+            echo '```'
+            ruff check --no-cache --exit-zero --statistics --exclude ci --exclude tests . || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # The single check to require. It also fails when a job above was cancelled
+  # or could not start, which a list of individual checks would not notice.
+  result:
+    name: CI result
+    if: always()
+    needs: [build-test, python, lint]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: All required jobs passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results of the required jobs: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != "success" ]; then
+              echo "::error::a required job ended with '$result'"
+              exit 1
+            fi
+          done

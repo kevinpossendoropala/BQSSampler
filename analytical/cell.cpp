@@ -72,11 +72,11 @@ std::vector<Cell> load_cells(const Surface& surface, const AnaOptions& opt, cons
         c.VQ = {s.diff_Q0, s.diff_Qx, s.diff_Qy, s.diff_Qeta};
         c.VS = {s.diff_S0, s.diff_Sx, s.diff_Sy, s.diff_Seta};
 
-        const double udsig = dot_vc(c.u, c.dsig);
+        const double udsig = dot_mixed(c.u, c.dsig);
         if (opt.skip_negative_udsigma && udsig <= 0.0) continue;
         // In the LRF dsigma = (u.dsigma, dsigma_space), so |dsigma_space|^2 = (u.dsigma)^2 - dsigma.dsigma
         c.dsig_envelope = std::abs(udsig)
-                        + std::sqrt(std::max(0.0, udsig * udsig - dot_cc(c.g_nn, c.dsig, c.dsig)));
+                        + std::sqrt(std::max(0.0, udsig * udsig - dot_lower(c.g_nn, c.dsig, c.dsig)));
 
         if ((opt.bulk || opt.diffusion) && DeltaFCoefficients::in_grid(c.T, c.muB, c.muQ, c.muS)) {
             if (opt.bulk && opt.bulk_ce)  c.ce_bulk   = coeffs.ce_bulk(c.T, c.muB, c.muQ, c.muS);

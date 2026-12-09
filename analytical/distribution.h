@@ -24,7 +24,7 @@ inline double feq(double x, double sign)
 // Shear: R = pi^{munu} p_mu p_nu / (2 T^2 (e+P))
 inline double deltaf_shear_factor(const Cell& c, const Vec4& p)
 {
-    return contract_t2_pp(c.g_nn, c.pi, p) / (2.0 * c.T*c.T * (c.E + c.P));
+    return contract_pp(c.g_nn, c.pi, p) / (2.0 * c.T*c.T * (c.E + c.P));
 }
 
 // Bulk, Grad (14-moment): R = Pi [ A_T m^2 + A_E E_p^2 + E_p (A_b b + A_q q + A_s s) ]
@@ -51,9 +51,9 @@ inline double deltaf_bulk_ce_factor(const Cell& c, const Species& sp, double E_p
 inline double deltaf_diffusion_factor(const Cell& c, const Species& sp, double E_p, const Vec4& p)
 {
     const GradDiffusion& A = c.grad_diffusion;
-    const double vBp = dot_vv(c.g_nn, c.VB, p);
-    const double vQp = dot_vv(c.g_nn, c.VQ, p);
-    const double vSp = dot_vv(c.g_nn, c.VS, p);
+    const double vBp = dot_upper(c.g_nn, c.VB, p);
+    const double vQp = dot_upper(c.g_nn, c.VQ, p);
+    const double vSp = dot_upper(c.g_nn, c.VS, p);
 
     const double CVb_p = A.A_V_bb*vBp + A.A_V_bq*vQp + A.A_V_bs*vSp;
     const double CVq_p = A.A_V_bq*vBp + A.A_V_qq*vQp + A.A_V_qs*vSp;
@@ -69,7 +69,7 @@ inline double deltaf_diffusion_factor(const Cell& c, const Species& sp, double E
 inline double distribution(const Cell& c, const Species& sp, const Vec4& p, double pdsig,
                            const AnaOptions& opt, bool use_deltaf = true)
 {
-    const double p_dot_u = dot_vv(c.g_nn, p, c.u);
+    const double p_dot_u = dot_upper(c.g_nn, p, c.u);
     const double mu = sp.B*c.muB + sp.S*c.muS + sp.Q*c.muQ;
     if (sp.sign < 0.0 && p_dot_u <= mu) return 0.0;   // bosons: no state below the chemical potential
 

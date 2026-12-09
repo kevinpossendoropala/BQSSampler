@@ -48,7 +48,7 @@ Spectrum CooperFrye::spectrum(const Species& sp, double y) const
         double pos = 0.0, neg = 0.0;
         auto add = [&](const Cell& c, double eta_s, double w) {
             const Vec4 p = momentum(c, eta_s, y, mT, px, py);
-            const double pdsig = dot_vc(p, c.dsig);
+            const double pdsig = dot_mixed(p, c.dsig);
             const double gas = sp.gas_factor.empty() ? 1.0 : sp.gas_factor[c.index];
             const double v = w * (gas * (std::abs(pdsig) * distribution(c, sp, p, pdsig, opt_)));
             if (pdsig < 0.0) neg += v; else pos += v;
@@ -137,7 +137,7 @@ void CooperFrye::write_flux_map(const Species& sp, const std::string& outname) c
                 const double py = pT * std::sin(phi_grid[iph]);
                 for (int k = 0; k < n_w; ++k) {
                     const Vec4 p = momentum(c, c.eta, w_grid[k], mT, px, py);
-                    const double pdsig = dot_vc(p, c.dsig);
+                    const double pdsig = dot_mixed(p, c.dsig);
                     // measure d^3p/p0 = pT dpT dphi dy
                     const double wgt = pref * pT * pT_wt[ipt] * dphi * w_wt[k]
                                      * distribution(c, sp, p, pdsig, opt_, false);
@@ -158,7 +158,7 @@ void CooperFrye::write_flux_map(const Species& sp, const std::string& outname) c
     for (int i = 0; i < ncells; ++i) {
         const Cell& c = cells_[i];
         const Vec4& d = c.dsig;
-        const double dS2 = dot_cc(c.g_nn, d, d);
+        const double dS2 = dot_lower(c.g_nn, d, d);
         const double mu  = sp.B*c.muB + sp.S*c.muS + sp.Q*c.muQ;
         const double den = outward[i] + inward[i];
         out << c.x << " " << c.y << " " << c.tau << " "

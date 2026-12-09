@@ -8,6 +8,12 @@
 //   cartesian            g_nn = 1, with (tau, eta) standing for (t, z)
 // All stored 4-vectors (u, p, V) and tensors (pi) are fully contravariant.
 // dsigma_mu is covariant.
+//
+// The names say where the indices of the two arguments sit:
+//   dot_upper(A, B)   A^mu B^nu g_{munu}   both upper
+//   dot_mixed(A, B)   A^mu B_mu            first upper, second lower
+//   dot_lower(A, B)   A_mu B_nu g^{munu}   both lower
+//   contract_pp(T, p) T^{munu} p_mu p_nu   T upper, p given upper
 
 #include <cmath>
 
@@ -17,26 +23,26 @@ struct Vec4 { double t, x, y, n; };
 /// Independent components of a contravariant symmetric rank-2 tensor.
 struct Sym4 { double tt, tx, ty, tn, xx, xy, xn, yy, yn, nn; };
 
-// g_{munu} A^mu B^nu = At*Bt - Ax*Bx - Ay*By - g_nn * An*Bn
-inline double dot_vv(double g_nn, const Vec4& A, const Vec4& B)
+// A^mu B^nu g_{munu} = At*Bt - Ax*Bx - Ay*By - g_nn * An*Bn
+inline double dot_upper(double g_nn, const Vec4& A, const Vec4& B)
 {
     return A.t*B.t - A.x*B.x - A.y*B.y - g_nn*A.n*B.n;
 }
 
-// p^mu dsigma_mu: one index up, one down, so no metric is needed.
-inline double dot_vc(const Vec4& p, const Vec4& dsig)
+// A^mu B_mu (e.g. p^mu dsigma_mu): one index up, one down, so no metric is needed.
+inline double dot_mixed(const Vec4& A, const Vec4& B)
 {
-    return p.t*dsig.t + p.x*dsig.x + p.y*dsig.y + p.n*dsig.n;
+    return A.t*B.t + A.x*B.x + A.y*B.y + A.n*B.n;
 }
 
-// g^{munu} A_mu B_nu for two covariant vectors.
-inline double dot_cc(double g_nn, const Vec4& A, const Vec4& B)
+// A_mu B_nu g^{munu} for two covariant vectors.
+inline double dot_lower(double g_nn, const Vec4& A, const Vec4& B)
 {
     return A.t*B.t - A.x*B.x - A.y*B.y - A.n*B.n/g_nn;
 }
 
 // T^{munu} p_mu p_nu with p_mu = g_{mu alpha} p^alpha = (pt, -px, -py, -g_nn pn).
-inline double contract_t2_pp(double g_nn, const Sym4& T, const Vec4& p)
+inline double contract_pp(double g_nn, const Sym4& T, const Vec4& p)
 {
     const double g_nn_sq = g_nn * g_nn;
     return   T.tt * p.t*p.t

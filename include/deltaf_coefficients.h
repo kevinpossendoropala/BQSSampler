@@ -42,11 +42,13 @@ public:
         const std::string ce_file = tables_path + "/ce_coeffs" + suffix + ".dat";
         grad_table_.load_from_file(grad_file, 14);
         std::cout << "Delta-f coefficients: " << grad_file << std::endl;
+        warn_about_nan(grad_file, grad_table_.nonfinite_points());
         const std::string form = settings.has_key("delta_f_bulk_form") ? settings.get_string("delta_f_bulk_form") : "grad";
         if (form == "ce") {
             ce_table_.load_from_file(ce_file, 22, {0, 1, 2, 3, 4});   // keep C_m, C_E, C_b, C_q, C_s
             bulk_is_ce_ = true;
             std::cout << "Bulk delta-f form: Chapman-Enskog (" << ce_file << ")" << std::endl;
+            warn_about_nan(ce_file, ce_table_.nonfinite_points());
         } else if (form != "grad") {
             throw std::runtime_error("delta_f_bulk_form must be grad or ce");
         }
@@ -54,6 +56,34 @@ public:
 
     /// Bulk delta-f uses the Chapman-Enskog form (delta_f_bulk_form ce) instead of Grad.
     bool bulk_is_ce() const { return bulk_is_ce_; }
+
+    /// Coefficients that interpolate to NaN come from a grid point the generator wrote as NaN:
+    /// no ideal hadron gas there (a meson's chemical potential reaches its mass), or no
+    /// solution. The corrections are then 0 (deltaf_corrections.h), and the sampler reports
+    /// how many cells this concerns.
+    static bool all_finite(const GradBulk& c) {
+        return std::isfinite(c.A_T) && std::isfinite(c.A_E) && std::isfinite(c.A_b) && std::isfinite(c.A_q)
+               && std::isfinite(c.A_s);
+    }
+    static bool all_finite(const CEBulk& c) {
+        return std::isfinite(c.C_m) && std::isfinite(c.C_E) && std::isfinite(c.C_b) && std::isfinite(c.C_q)
+               && std::isfinite(c.C_s);
+    }
+    static bool all_finite(const GradDiffusion& c) {
+        return std::isfinite(c.A_V_bb) && std::isfinite(c.A_V_bq) && std::isfinite(c.A_V_bs)
+               && std::isfinite(c.A_V_qq) && std::isfinite(c.A_V_qs) && std::isfinite(c.A_V_ss)
+               && std::isfinite(c.A_q_b) && std::isfinite(c.A_q_q) && std::isfinite(c.A_q_s);
+    }
+
+    /// True if the bulk (need_bulk) or diffusion (need_diffusion) coefficients at (T, mu) are
+    /// missing: the point is inside the grid but next to a NaN grid point.
+    bool missing_at(double T, double muB, double muQ, double muS, bool need_bulk, bool need_diffusion) const {
+        if (!in_grid(T, muB, muQ, muS)) return false;   // outside the grid: no correction anyway
+        if (need_bulk && (bulk_is_ce_ ? !all_finite(ce_bulk(T, muB, muQ, muS))
+                                      : !all_finite(grad_bulk(T, muB, muQ, muS))))
+            return true;
+        return need_diffusion && !all_finite(diffusion(T, muB, muQ, muS));
+    }
 
     /// The tables cover T in [0.1, 0.3] GeV and |mu| <= 2 GeV. Outside there is no
     /// bulk or diffusion correction; the getters below must not be called there.
@@ -97,6 +127,13 @@ public:
     }
 
 private:
+    static void warn_about_nan(const std::string& file, long long points) {
+        if (points > 0)
+            std::cerr << "Warning: " << file << " has " << points << " grid points without coefficients (NaN):"
+                      << " no ideal hadron gas there (a meson's chemical potential reaches its mass) or no"
+                      << " solution. Cells next to them get no bulk or diffusion delta-f." << std::endl;
+    }
+
     Table4D grad_table_;   // 14 columns: 0-4 Grad bulk, 5-13 diffusion
     Table4D ce_table_;     // 5 columns kept of ce_coeffs.dat: C_m, C_E, C_b, C_q, C_s
     bool bulk_is_ce_ = false;

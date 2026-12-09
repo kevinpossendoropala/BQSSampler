@@ -62,10 +62,15 @@ grad_table:
 
 # The generator's grid: every point is a point of the shipped table (whose steps are
 # 0.004 GeV in T and 2/15 GeV in each mu), so the two can be compared point by point.
+# muQ and muS are fine enough (2/15 and 4/15 GeV) that the cells of the Pb+Pb surface
+# (|muQ|, |muS| < 0.08 GeV) lie between points with a hadron gas: the generator writes NaN
+# where a meson's chemical potential reaches its mass (|muQ| >= m_pi, for example).
 generator:
   charge_label: BSQ
   T: [0.10, 0.30, 11]
-  mu: [-2.0, 2.0, 7]
+  muB: [-2.0, 2.0, 7]
+  muQ: [-2.0, 2.0, 31]
+  muS: [-2.0, 2.0, 16]
 
 checks:
   static_cell:

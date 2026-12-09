@@ -51,6 +51,7 @@ std::vector<Cell> load_cells(const Surface& surface, const AnaOptions& opt, cons
 {
     std::vector<Cell> cells;
     cells.reserve(surface.npoints);
+    long without_coefficients = 0;
     for (int i = 0; i < surface.npoints; ++i) {
         const FluidCell s = surface.get_cell(i);   // (T, mu) after apply_hadron_gas
         Cell c;
@@ -82,9 +83,18 @@ std::vector<Cell> load_cells(const Surface& surface, const AnaOptions& opt, cons
             if (opt.bulk && opt.bulk_ce)  c.ce_bulk   = coeffs.ce_bulk(c.T, c.muB, c.muQ, c.muS);
             if (opt.bulk && !opt.bulk_ce) c.grad_bulk = coeffs.grad_bulk(c.T, c.muB, c.muQ, c.muS);
             if (opt.diffusion)            c.grad_diffusion = coeffs.diffusion(c.T, c.muB, c.muQ, c.muS);
+            // next to a NaN grid point of the tables: no correction, as in the sampler
+            bool missing = false;
+            if (!DeltaFCoefficients::all_finite(c.ce_bulk))        { c.ce_bulk = CEBulk{};               missing = true; }
+            if (!DeltaFCoefficients::all_finite(c.grad_bulk))      { c.grad_bulk = GradBulk{};           missing = true; }
+            if (!DeltaFCoefficients::all_finite(c.grad_diffusion)) { c.grad_diffusion = GradDiffusion{}; missing = true; }
+            if (missing) ++without_coefficients;
         }
         cells.push_back(c);
     }
     std::cout << "Cells used: " << cells.size() << " of " << surface.npoints << "\n";
+    if (without_coefficients > 0)
+        std::cerr << "Warning: " << without_coefficients << " of " << cells.size() << " cells have (T, mu) next to"
+                  << " delta-f table points without coefficients (NaN); they get no bulk and diffusion delta-f.\n";
     return cells;
 }

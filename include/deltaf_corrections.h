@@ -70,6 +70,7 @@ inline double df_bulk(
     // per sampled particle, so a warning would flood stdout.)
     if (!DeltaFCoefficients::in_grid(T, mub, muq, mus)) return 0.0;
     const GradBulk A = coeffs.grad_bulk(T, mub, muq, mus);
+    if (!DeltaFCoefficients::all_finite(A)) return 0.0;   // next to a NaN grid point
 
     double delta_f = A.A_T*Pi*mass*mass + A.A_E*Pi*E_p*E_p
                      + A.A_b*Pi*E_p*thermal_params.baryon
@@ -95,6 +96,7 @@ inline double df_bulk_ce(
     // same grid and out-of-grid fallback as the Grad table
     if (!DeltaFCoefficients::in_grid(T, mub, muq, mus)) return 0.0;
     const CEBulk C = coeffs.ce_bulk(T, mub, muq, mus);
+    if (!DeltaFCoefficients::all_finite(C)) return 0.0;   // next to a NaN grid point
     return Pi * (C.C_m * mass * mass / E_p + C.C_E * E_p
                  + C.C_b * thermal_params.baryon + C.C_q * thermal_params.charge + C.C_s * thermal_params.strange);
 }
@@ -141,6 +143,7 @@ inline double df_diffusion(
     );
 
     const GradDiffusion A = coeffs.diffusion(T, muB, muQ, muS);
+    if (!DeltaFCoefficients::all_finite(A)) return 0.0;   // next to a NaN grid point
 
     double C_V_bx = A.A_V_bb * Vb_x_lrf + A.A_V_bq * Vq_x_lrf + A.A_V_bs * Vs_x_lrf;
     double C_V_by = A.A_V_bb * Vb_y_lrf + A.A_V_bq * Vq_y_lrf + A.A_V_bs * Vs_y_lrf;

@@ -40,6 +40,7 @@ private:
     double w_min=0, w_max=0;
 
     double dx=0, dy=0, dz=0, dw=0;
+    long long n_nonfinite_ = 0;
 
 public:
     Table4D() = default;
@@ -51,6 +52,10 @@ public:
     double interpolate(double xP, double yP,
                        double zP, double wP,
                        int field) const;
+
+    /// Rows with a NaN or infinite value among the kept columns: grid points without data
+    /// (the delta-f table generator writes NaN where no coefficients exist).
+    long long nonfinite_points() const { return n_nonfinite_; }
 };
 
 #endif

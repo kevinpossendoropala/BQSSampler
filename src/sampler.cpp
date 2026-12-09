@@ -103,6 +103,7 @@ void Sampler::sample_unconstrained(ParticleSystem& all_particles,
     std::cout << std::endl;
 
     std::cout << "Finished calculating surface cell integrals." << std::endl;
+    report_cells_without_deltaf(surface);
     // --- Step 2: Sample events ---
     double total_B = 0, total_S = 0, total_Q = 0;
     std::cout << "Sampling events with Nsamples = " << Nsamples << std::endl;
@@ -480,6 +481,7 @@ void Sampler::conserved_charge_sampling(ParticleSystem& particle_system, Surface
     }
 
     std::cout << "Finished calculating surface cell integrals." << std::endl;
+    report_cells_without_deltaf(surface);
     std::cout << "Sampling events with Nsamples = " << Nsamples << std::endl;
     for (int isample = 0; isample < Nsamples; ++isample) {
         std::vector<Particle> event;
@@ -600,6 +602,24 @@ double Sampler::net_charge(const std::vector<Particle>& plist) {
     double netQ = 0;
     for (const auto& p : plist) netQ += p.charge;
     return netQ;
+}
+
+int Sampler::report_cells_without_deltaf(const Surface& surface) const {
+    const bool bulk = settings.get_bool("delta_f_bulk");
+    const bool diffusion = settings.get_bool("delta_f_diffusion");
+    if (!bulk && !diffusion) return 0;
+    int missing = 0, sampled = 0;
+    for (int icell = 0; icell < surface.npoints; ++icell) {
+        if (skip_negative_udsigma && surface.u_dot_dsigma[icell] <= 0.0) continue;
+        ++sampled;
+        const FluidCell c = surface.get_cell(icell);   // the (T, mu) the cell is sampled at
+        if (deltaf_coeffs.missing_at(c.T, c.muB, c.muQ, c.muS, bulk, diffusion)) ++missing;
+    }
+    if (missing > 0)
+        std::cerr << "Warning: " << missing << " of " << sampled << " cells have (T, mu) next to delta-f"
+                  << " table points without coefficients (NaN); they are sampled without bulk and"
+                  << " diffusion delta-f." << std::endl;
+    return missing;
 }
 
 void Sampler::check_total_charge_average(double totalB, double totalS, double totalQ, int Nsamples) {

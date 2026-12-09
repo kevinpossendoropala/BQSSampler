@@ -219,6 +219,43 @@ TEST_P(DeltaF, NoBulkOrDiffusionOutsideTheTable)
               0.0);
 }
 
+TEST_P(DeltaF, NoBulkOrDiffusionNextToNaNPoints)
+{
+    // tables with NaN at muQ = +2: at muQ > 0 the coefficients interpolate to NaN, and
+    // the corrections are 0, never NaN
+    const fs::path dir = fresh_dir("df_nan");
+    make_tables(dir / "tables");
+    write_tables_with_nan(dir / "tables");
+    std::mt19937 rng(27);
+    for (const char* form : {"grad", "ce"}) {
+        write_text(dir / "c.cfg", std::string("delta_f_bulk_form ") + form + "\n");
+        DeltaFCoefficients coeffs;
+        coeffs.load(Settings((dir / "c.cfg").string()), (dir / "tables").string());
+        CellSetup s = random_setup(rng, GetParam());
+        for (double muQ : {-0.05, 0.05}) {
+            s.muQ = muQ;
+            LRF l(s.coord, s.u[0], s.u[1], s.u[2], s.u[3], 1, 0, 0, 0, s.tau);
+            const Species& sp = kSpecies[0];
+            const Momenta k = random_momentum(rng, s, sp.m, l);
+            const ThermalParams tp = thermal(s, sp);
+            const double bulk = coeffs.bulk_is_ce() ? df_bulk_ce(coeffs, s.T, k.lrf[0], sp.m, tp, s.Pi)
+                                                    : df_bulk(coeffs, s.T, k.lrf[0], sp.m, tp, s.Pi);
+            const double diff = df_diffusion(l, coeffs, k.lrf, s.tau * s.tau, s.E, s.T, tp, s.V[0][0], s.V[0][1],
+                                             s.V[0][2], s.V[0][3], s.V[1][0], s.V[1][1], s.V[1][2], s.V[1][3],
+                                             s.V[2][0], s.V[2][1], s.V[2][2], s.V[2][3]);
+            EXPECT_TRUE(std::isfinite(bulk)) << form << " muQ " << muQ;
+            EXPECT_TRUE(std::isfinite(diff)) << form << " muQ " << muQ;
+            if (muQ > 0) {
+                EXPECT_EQ(bulk, 0.0) << form;
+                EXPECT_EQ(diff, 0.0) << form;
+            } else {
+                EXPECT_NE(bulk, 0.0) << form;
+                EXPECT_NE(diff, 0.0) << form;
+            }
+        }
+    }
+}
+
 TEST_P(DeltaF, CorrectionsAddTheSwitchedOnTerms)
 {
     const fs::path dir = fresh_dir("df_sum");

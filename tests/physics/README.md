@@ -25,7 +25,7 @@ the SHA-256 of the sampler output.
 | `pbpb_2d_diffusion_x100` | same, diffusion currents x 100 | the diffusion term where it shows: at the surface's own strength it moves the yields by less than 0.1% |
 | `pbpb_2d_all`, `_all_nonorm` | same | all terms, with and without `normalize_deltaf` |
 | `pbpb_2d_conserved` | same | `conserved_charge` (B, S, Q) and `conserved_baryon` (B): the net charges of every event against the target |
-| `generator` | none | `build_df_coeff` on 3,773 points of the shipped grid against the shipped Grad table; it also makes the Chapman-Enskog table of `pbpb_2d_bulk_ce` |
+| `generator` | none | `build_df_coeff` on 38,192 points of the shipped grid: NaN exactly where a meson's chemical potential reaches its mass (no ideal hadron gas), the shipped Grad table everywhere else; it also makes the Chapman-Enskog table of `pbpb_2d_bulk_ce` |
 
 **Sampler against `ana`** (`compare.py`, the comparison of `analytical/compare_sampler.ipynb`):
 per species and part, the yield, <pT> and v1..v4 (event plane of the analytical spectrum), with

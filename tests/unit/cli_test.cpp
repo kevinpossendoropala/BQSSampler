@@ -121,3 +121,40 @@ TEST(KnownIssue, ConservedModeHonoursSampleNegative)
     const RunResult res = run_particlizer(r.dir, "neg", r.cfg);
     EXPECT_TRUE(res.exit_code != 0 || fs::exists(r.dir / "neg.dat")) << res.log;
 }
+
+TEST(Particlizer, WarnsAboutCellsWithoutDeltaFCoefficients)
+{
+    // tables with NaN at muQ = +2 (test_support.h): two cells at muQ < 0 have coefficients,
+    // one at muQ > 0 interpolates next to the NaN points
+    RunDir r = one_cell("cli_nan");
+    write_tables_with_nan(r.dir / "tables");
+    std::vector<RawCell> cells(3);
+    const double muQ[3] = {-0.3, -0.1, 0.2};   // fm^-1
+    for (int i = 0; i < 3; ++i) {
+        cells[i].m_over_sigma = 20.0;
+        cells[i].T = 0.15;
+        cells[i].muQ = muQ[i];
+        cells[i].bulk = -0.02;
+        cells[i].x = i;
+    }
+    write_text(r.dir / "surface.dat", surface_file(cells, 2));
+    set(r.cfg, "delta_f_bulk", "true");
+    set(r.cfg, "pid", "211");
+    set(r.cfg, "n_pT", "5");
+    set(r.cfg, "n_phi", "4");
+    set(r.cfg, "ana_output_file", (r.dir / "ana.dat").string());
+    const RunResult res = run_particlizer(r.dir, "nan", r.cfg);
+    ASSERT_EQ(res.exit_code, 0) << res.log;
+    EXPECT_NE(res.log.find("grid points without coefficients (NaN)"), std::string::npos) << res.log;
+    EXPECT_NE(res.log.find("Warning: 1 of 3 cells have (T, mu) next to delta-f"), std::string::npos) << res.log;
+    // the analytical code drops the same cells' correction and says so
+    const RunResult ana = run_program(BQS_ANA, r.dir / "nan.cfg");
+    ASSERT_EQ(ana.exit_code, 0) << ana.log;
+    EXPECT_NE(ana.log.find("Warning: 1 of 3 cells have (T, mu) next to"), std::string::npos) << ana.log;
+    // with all coefficients present: no warning
+    make_tables(r.dir / "clean_tables");
+    set(r.cfg, "tables_path", (r.dir / "clean_tables").string());
+    const RunResult clean = run_particlizer(r.dir, "clean", r.cfg);
+    ASSERT_EQ(clean.exit_code, 0) << clean.log;
+    EXPECT_EQ(clean.log.find("without coefficients"), std::string::npos) << clean.log;
+}

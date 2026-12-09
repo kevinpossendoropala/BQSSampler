@@ -49,6 +49,9 @@ public:
     void calculate_integrated_ntot(ParticleSystem& particle_system, Surface& surface, const NumericalIntegrator& integrator);
 
     void check_total_charge_average(double totalB, double totalS, double totalQ, int Nsamples);
+    /// Count the sampled cells whose bulk or diffusion delta-f coefficients are missing
+    /// (next to a NaN point of the delta-f tables) and warn about them; returns the count.
+    int report_cells_without_deltaf(const Surface& surface) const;
 
     /// Sample `group` over the whole surface. required < 0 draws each cell's full
     /// Poisson yield; required >= 0 oversamples, shuffles and trims to exactly

@@ -5,6 +5,9 @@
 #include <algorithm>
 #include <cmath>
 #include <tuple>
+#include <cstdlib>
+#include <stdexcept>
+#include <string>
 
 Table2D::Table2D(const std::string& filename) {
     load_from_file(filename);
@@ -146,16 +149,38 @@ void Table4D::load_from_file(const std::string& filename,
 
     std::vector<double> tmp(total_value_columns);
 
+    // One row per line, read with strtod, which (unlike operator>>) also reads "nan":
+    // the delta-f table generator writes NaN where a grid point has no coefficients.
+    std::string line;
+    std::getline(file, line);   // the rest of the header line
+    n_nonfinite_ = 0;
+    auto next_number = [&](const char*& cursor) {
+        char* end = nullptr;
+        const double v = std::strtod(cursor, &end);
+        if (end == cursor) throw std::runtime_error("Table4D: unreadable number in " + filename + ": " + line);
+        cursor = end;
+        return v;
+    };
+
     for (int i = 0; i < Nx; ++i)
         for (int j = 0; j < Ny; ++j)
             for (int k = 0; k < Nz; ++k)
                 for (int l = 0; l < Nw; ++l) {
 
-                    double x,y,z,w;
-                    file >> x >> y >> z >> w;
+                    do {
+                        if (!std::getline(file, line))
+                            throw std::runtime_error("Table4D: " + filename + " ends before its "
+                                                     + std::to_string(Npoints) + " rows");
+                    } while (line.find_first_not_of(" \t\r") == std::string::npos);
+                    const char* cursor = line.c_str();
+                    const double x = next_number(cursor), y = next_number(cursor), z = next_number(cursor),
+                                 w = next_number(cursor);
 
                     for (int c = 0; c < total_value_columns; ++c)
-                        file >> tmp[c];
+                        tmp[c] = next_number(cursor);
+                    bool finite = true;
+                    for (int idx : keep) finite = finite && std::isfinite(tmp[idx]);
+                    if (!finite) ++n_nonfinite_;
                     if (j==0 && k==0 && l==0) x_vals[i]=x;
                     if (i==0 && k==0 && l==0) y_vals[j]=y;
                     if (i==0 && j==0 && l==0) z_vals[k]=z;

@@ -218,3 +218,53 @@ TEST(DeltaFCoefficients, GridLimits)
     EXPECT_FALSE(DeltaFCoefficients::in_grid(0.2, 0, -2.001, 0));
     EXPECT_FALSE(DeltaFCoefficients::in_grid(0.2, 0, 0, 2.001));
 }
+
+// ---------------------------------------------------------------------------
+// NaN in a table: grid points without data (written by the delta-f generator)
+// ---------------------------------------------------------------------------
+TEST(Table4D, ReadsNaNAndCountsIt)
+{
+    const fs::path dir = fresh_dir("t4d_nan");
+    write_coeff_grid(dir / "nan.dat", 2, {-1.0, 0.0, 1.0}, {0.0, 1.0}, {0.0, 1.0}, {0.1, 0.3},
+                     [](int c, double a, double, double, double) { return a > 0.5 ? std::nan("") : 1.0 + c; });
+    Table4D t;
+    t.load_from_file((dir / "nan.dat").string(), 2);
+    EXPECT_EQ(t.nonfinite_points(), 8);   // the 2 x 2 x 2 points at a = 1
+    EXPECT_DOUBLE_EQ(t.interpolate(-0.5, 0.3, 0.6, 0.2, 1), 2.0);   // between finite points
+    EXPECT_TRUE(std::isnan(t.interpolate(0.5, 0.3, 0.6, 0.2, 0)));  // next to the NaN points
+    Table4D keep_first;   // NaN in a column that is not kept does not count
+    write_coeff_grid(dir / "nan_col1.dat", 2, {-1.0, 1.0}, {0.0, 1.0}, {0.0, 1.0}, {0.1, 0.3},
+                     [](int c, double, double, double, double) { return c == 1 ? std::nan("") : 1.0; });
+    keep_first.load_from_file((dir / "nan_col1.dat").string(), 2, {0});
+    EXPECT_EQ(keep_first.nonfinite_points(), 0);
+}
+
+TEST(Table4D, RefusesShortOrGarbledFiles)
+{
+    const fs::path dir = fresh_dir("t4d_garbled");
+    write_text(dir / "short.dat", "# 2 2 2 2 16\n-1 0 0 0.1 1 2\n");
+    EXPECT_THROW(Table4D().load_from_file((dir / "short.dat").string(), 2), std::runtime_error);
+    std::string text = "# 2 2 2 2 16\n";
+    for (int n = 0; n < 16; ++n) text += (n == 5 ? "-1 0 0 0.1 1 x\n" : "-1 0 0 0.1 1 2\n");
+    write_text(dir / "garbled.dat", text);
+    EXPECT_THROW(Table4D().load_from_file((dir / "garbled.dat").string(), 2), std::runtime_error);
+}
+
+TEST(DeltaFCoefficients, MissingNextToNaNPoints)
+{
+    const fs::path dir = fresh_dir("coeffs_nan");
+    make_tables(dir / "tables");
+    write_tables_with_nan(dir / "tables");
+    for (const char* form : {"grad", "ce"}) {
+        DeltaFCoefficients c;
+        c.load(coeff_settings(dir, std::string("delta_f_bulk_form ") + form + "\n"), (dir / "tables").string());
+        // muQ < 0: between finite points; muQ >= 0: next to the NaN points at muQ = 2
+        EXPECT_FALSE(c.missing_at(0.15, 0.3, -0.05, 0.1, true, true)) << form;
+        EXPECT_TRUE(c.missing_at(0.15, 0.3, 0.05, 0.1, true, false)) << form;
+        EXPECT_TRUE(c.missing_at(0.15, 0.3, 0.05, 0.1, false, true)) << form;
+        EXPECT_FALSE(c.missing_at(0.15, 0.3, 0.05, 0.1, false, false)) << form;
+        EXPECT_FALSE(c.missing_at(0.05, 0.3, 0.05, 0.1, true, true)) << form << ": outside the grid";
+        EXPECT_TRUE(DeltaFCoefficients::all_finite(c.grad_bulk(0.15, 0.3, -0.05, 0.1)));
+        EXPECT_FALSE(DeltaFCoefficients::all_finite(c.diffusion(0.15, 0.3, 0.05, 0.1)));
+    }
+}

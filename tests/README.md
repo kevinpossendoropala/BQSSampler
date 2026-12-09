@@ -19,15 +19,15 @@ downloaded at configure time. A machine-independent build for CI or a mixed clus
 | Program (`unit/`) | What it checks |
 |---|---|
 | `settings_test` | the config reader: comments, values with spaces, booleans, missing keys |
-| `tables_test` | `Table2D`, `Table4D` (exact for multilinear data), the tracked weight tables, `DeltaFCoefficients` (files, labels, Grad and Chapman-Enskog columns, grid limits) |
+| `tables_test` | `Table2D`, `Table4D` (exact for multilinear data; NaN points read and counted; short or garbled files refused), the tracked weight tables, `DeltaFCoefficients` (files, labels, Grad and Chapman-Enskog columns, grid limits, cells next to NaN points) |
 | `integrator_test` | the tracked Gauss-Laguerre (alpha 0-6) and Gauss-Legendre rules on polynomial moments |
 | `particle_system_test` | `pdg.dat` (761 species, every baryon with its antibaryon), statistics, densities and their conventions; the quadrature against the Bessel series is printed, not judged |
 | `surface_test` | CCAKE's `freeze_out.dat` columns in 2D and 3D, `eos_column`, the v1 layout, units, `u.dsigma = m/sigma`, the rebuilt `pi^{tau i}` and `q^tau`, the charge integrals |
 | `lrf_test` | the rest-frame basis and the boosts of dsigma, momenta, `pi^{munu}` and `V^mu`, Milne and Cartesian |
-| `deltaf_test` | shear, Grad and Chapman-Enskog bulk, and diffusion delta-f of the sampler (`include/deltaf_corrections.h`) against the covariant forms of the analytical code (`analytical/distribution.h`): two independent implementations, equal to round-off |
+| `deltaf_test` | shear, Grad and Chapman-Enskog bulk, and diffusion delta-f of the sampler (`include/deltaf_corrections.h`) against the covariant forms of the analytical code (`analytical/distribution.h`): two independent implementations, equal to round-off; no bulk or diffusion correction next to NaN table points |
 | `analytical_test` | grids and weights, the contractions of `geometry.h`, the exact spectrum of a single cell in 2D and 3D, yields |
 | `sampler_test` | whole `particlizer` runs: the same seed gives the same output, the first events of a longer run, comments, `use_mu*`, `force_temperature`, `eos_column`, `sample_negative`, Milne against Cartesian; mass shell, rapidity window and positions of every particle; `conserved_charge` and `conserved_baryon` hit their target in every event |
-| `cli_test` | exit codes, refused values, the charges printed in the log |
+| `cli_test` | exit codes, refused values, the charges printed in the log, the warnings of `particlizer` and `ana` about cells next to NaN table points |
 | `python_tests` | `pytest tests/python` |
 
 The tests write a small tables directory of their own (links to the tracked particle list,

@@ -88,6 +88,40 @@ inline void write_coeff_table(const fs::path& file, int ncols, F coeff)
                 }
 }
 
+/// A Table4D file on any grid (rows muB muQ muS T values...); coeff may return NaN.
+template <class F>
+inline void write_coeff_grid(const fs::path& file, int ncols, const std::vector<double>& muB,
+                             const std::vector<double>& muQ, const std::vector<double>& muS,
+                             const std::vector<double>& T, F coeff)
+{
+    std::ofstream out(file);
+    out.precision(17);
+    out << "# " << muB.size() << ' ' << muQ.size() << ' ' << muS.size() << ' ' << T.size() << ' '
+        << muB.size() * muQ.size() * muS.size() * T.size() << '\n';
+    for (double b : muB)
+        for (double q : muQ)
+            for (double s : muS)
+                for (double t : T) {
+                    out << b << ' ' << q << ' ' << s << ' ' << t;
+                    for (int c = 0; c < ncols; ++c) out << ' ' << coeff(c, b, q, s, t);
+                    out << '\n';
+                }
+}
+
+/// Synthetic tables with NaN at the grid points muQ = +2 (muQ grid -2, 0, 2): a point
+/// with muQ < 0 has coefficients, one with muQ >= 0 interpolates next to NaN.
+inline void write_tables_with_nan(const fs::path& dir)
+{
+    const std::vector<double> mu = {-2.0, 2.0}, muQ = {-2.0, 0.0, 2.0}, T = {0.1, 0.3};
+    auto nan_at_positive_muQ = [](auto coeff) {
+        return [coeff](int c, double b, double q, double s, double t) {
+            return q > 1.0 ? std::nan("") : coeff(c, b, q, s, t);
+        };
+    };
+    write_coeff_grid(dir / "grad_coeffs.dat", 14, mu, muQ, mu, T, nan_at_positive_muQ(grad_coeff));
+    write_coeff_grid(dir / "ce_coeffs.dat", 22, mu, muQ, mu, T, nan_at_positive_muQ(ce_coeff));
+}
+
 /// A tables directory: links to the tracked particle list, weight tables and
 /// quadrature rules, and synthetic delta-f tables in place of the 535 MB one.
 /// `label` (if not empty) names grad_coeffs_<label>.dat / ce_coeffs_<label>.dat.

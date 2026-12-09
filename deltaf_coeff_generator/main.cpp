@@ -160,9 +160,13 @@ int main(int argc, char** argv) {
 
     std::vector<RowOut_GRAD> rows_grad((size_t)total);
     std::vector<RowOut_CE>   rows_ce((size_t)total);
-    long long n_bulk_fail = 0, n_diff_fail = 0, n_cebulk_fail = 0;   // grid points whose coefficients are left 0
+    // Grid points without coefficients are written as NaN, and the sampler reports the cells
+    // that need them: (1) points where some meson's chemical potential reaches its mass
+    // (|Q muQ + S muS| >= m): the Bose distribution, and every coefficient of the ideal gas,
+    // is undefined there; (2) points where a solve fails (Chapman-Enskog: beta_Pi <= 0).
+    long long n_bulk_fail = 0, n_diff_fail = 0, n_cebulk_fail = 0, n_condensed = 0;
 
-#pragma omp parallel for schedule(dynamic) reduction(+ : n_bulk_fail, n_diff_fail, n_cebulk_fail)
+#pragma omp parallel for schedule(dynamic) reduction(+ : n_bulk_fail, n_diff_fail, n_cebulk_fail, n_condensed)
     for (long long idx = 0; idx < total; ++idx) {
 
         // unravel idx -> (iB,iQ,iS,iT)
@@ -177,6 +181,15 @@ int main(int argc, char** argv) {
         const double muB = muB_grid[(size_t)iB];
         const double muQ = muQ_grid[(size_t)iQ];
         const double muS = muS_grid[(size_t)iS];
+
+        // A meson whose chemical potential reaches its mass: no ideal gas here.
+        bool condensed = false;
+        for (int ip = 0; ip < particle_system.nparticles && !condensed; ++ip) {
+            const double m = particle_system.mass[ip];
+            if (m > 0.0 && particle_system.baryon[ip] == 0.0
+                && std::abs(particle_system.charge[ip] * muQ + particle_system.strange[ip] * muS) >= m)
+                condensed = true;
+        }
 
         // Charge ordering: 0=B, 1=Q, 2=S
         // We'll store vectors/matrices in that order.
@@ -299,7 +312,7 @@ int main(int argc, char** argv) {
                 }
             }
         }
-        if (!ok_bulk) ++n_bulk_fail;
+        if (!ok_bulk && !condensed) ++n_bulk_fail;
 
         // ---------------- DIFFUSION coefficients (divided by V_b^mu) ----------------
         // Build K = M21 - (1/J41) N31 N31^T, invert it, then:
@@ -307,6 +320,7 @@ int main(int argc, char** argv) {
         //   CQ_b  = (1/J41) * sum_a N31[a] * (K^{-1})^{ab}
         double CV[3][3] = {{0.0}};     // will store -(K^{-1})
         double CQ[3] = {0.0, 0.0, 0.0};
+        bool ok_diff = false;
 
         if (J41 != 0.0) {
             const double invJ41 = 1.0 / J41;
@@ -320,7 +334,7 @@ int main(int argc, char** argv) {
 
             double K_inv[3][3] = {{0.0}};
             const bool okK = invert_3x3(K, K_inv, use);
-            if (!okK) ++n_diff_fail;
+            ok_diff = okK;
 
             if (okK) {
                 // CV = -K_inv
@@ -366,7 +380,30 @@ int main(int argc, char** argv) {
                     for (int a = 0; a < 3; ++a) ce_Cq[a] = Y[a] / bPi;
                 } else ok = false;
             }
-            if (!ok) ++n_cebulk_fail;
+            if (!ok && !condensed) ++n_cebulk_fail;
+            if (!ok) ce_Cm = ce_CE = ce_Cq[0] = ce_Cq[1] = ce_Cq[2] = NAN;
+        }
+        if (!ok_diff && !condensed) ++n_diff_fail;
+        if (!ok_bulk) bulk_A_T = bulk_A_E = bulk_A_charge[0] = bulk_A_charge[1] = bulk_A_charge[2] = NAN;
+        if (!ok_diff) {
+            for (int a = 0; a < 3; ++a) {
+                CQ[a] = NAN;
+                for (int b = 0; b < 3; ++b) CV[a][b] = NAN;
+            }
+        }
+        if (condensed) {
+            ++n_condensed;
+            bulk_A_T = bulk_A_E = bulk_A_charge[0] = bulk_A_charge[1] = bulk_A_charge[2] = NAN;
+            for (int a = 0; a < 3; ++a) {
+                CQ[a] = NAN;
+                for (int b = 0; b < 3; ++b) CV[a][b] = NAN;
+            }
+            ce_Cm = ce_CE = ce_Cq[0] = ce_Cq[1] = ce_Cq[2] = NAN;
+            J30 = J32 = NAN;
+            for (int a = 0; a < 3; ++a) {
+                N20[a] = NAN;
+                for (int b = 0; b < 3; ++b) M10[a][b] = M11[a][b] = NAN;
+            }
         }
         rows_grad[(size_t)idx] = RowOut_GRAD{
             T, muB, muQ, muS,
@@ -428,8 +465,10 @@ int main(int argc, char** argv) {
         }
     }
 
-    std::cout << "Coefficients set to 0 where the solve failed (of " << total << " grid points): Grad bulk "
-              << n_bulk_fail << ", Grad diffusion " << n_diff_fail << ", Chapman-Enskog bulk " << n_cebulk_fail << "\n";
+    std::cout << "Grid points written as NaN (of " << total << "): " << n_condensed
+              << " where a meson's chemical potential reaches its mass (|Q muQ + S muS| >= m: no ideal gas),"
+              << " and where the solve failed elsewhere: Grad bulk " << n_bulk_fail << ", Grad diffusion "
+              << n_diff_fail << ", Chapman-Enskog bulk " << n_cebulk_fail << "\n";
     std::cout << "Done. Wrote grad_coeffs_" << label << ".dat and ce_coeffs_" << label << ".dat\n";
 
     return 0;

@@ -201,7 +201,7 @@ def run_generator(spec, work, bins, threads=None):
     for f in (REPO / "tables").glob("*.dat"):
         if not (tables / f.name).exists():
             (tables / f.name).symlink_to(f)
-    T, mu = spec["T"], spec["mu"]
+    T = spec["T"]
     keys = {
         "tables_path": tables,
         "charge_label": label,
@@ -213,7 +213,8 @@ def run_generator(spec, work, bins, threads=None):
         "T_pts": T[2],
     }
     for c in ("muB", "muQ", "muS"):
-        keys.update({f"{c}_min": mu[0], f"{c}_max": mu[1], f"{c}_pts": mu[2]})
+        lo, hi, n = spec[c]
+        keys.update({f"{c}_min": lo, f"{c}_max": hi, f"{c}_pts": n})
     write_config(work / "generator.cfg", keys)
     run(
         [str(bins["generator"]), "generator.cfg"],
@@ -274,6 +275,17 @@ def read_events(path):
         raise CheckFailed("last event not closed")
     data = np.concatenate(events) if events else np.zeros((0, 10))
     return {"events": events, "data": data}
+
+
+def pdg_mesons():
+    """((B, S, Q), mass) of every meson with a mass in tables/pdg.dat."""
+    out = []
+    with open(REPO / "tables" / "pdg.dat") as f:
+        for line in f:
+            fields = line.split()
+            if len(fields) == 12 and float(fields[5]) == 0 and float(fields[2]) > 0:
+                out.append(((0.0, float(fields[6]), float(fields[10])), float(fields[2])))
+    return out
 
 
 def pdg_charges():
@@ -361,7 +373,15 @@ def check_analytical(name, check, settings, check_dir, bins, threads, capped):
         "net_B_gas": log_number(log, "Net baryon over the surface", "gas "),
         "average_B": log_number(log, "[check_total_charge_average]", "Avg B: "),
         "skipped_cells": log_number(log, "Skipped ", "Skipped "),
+        "cells_without_deltaf_coefficients": log_number(
+            log, "cells have (T, mu) next to delta-f", "Warning: "
+        )
+        or 0,
     }
+    ana_log = (check_dir / "ana.log").read_text()
+    result["log"]["ana_cells_without_deltaf_coefficients"] = (
+        log_number(ana_log, "cells have (T, mu) next to", "Warning: ") or 0
+    )
     events = read_events(check_dir / "sampler.dat")
     result["events"] = len(events["events"])
     if result["events"] != int(keys["samples"]):
@@ -457,16 +477,33 @@ def check_generator(name, check, settings, check_dir, bins, threads, capped):
             r = index.get(n)
             if r is not None:
                 shipped[r] = np.array(line.split(), dtype=float)
-    if np.isnan(shipped).any():
+    if np.isnan(shipped[:, :4]).any():
         raise CheckFailed("a generator point is not a point of the shipped table")
     if np.abs(shipped[:, :4] - g[:, :4]).max() > 1e-9:
         raise CheckFailed("generator and shipped grid points differ")
-    diff = np.abs(g[:, 4:] - shipped[:, 4:]).max(axis=0) / np.abs(shipped[:, 4:]).max(axis=0)
-    ce_failed = int(np.all(ce[:, 4:9] == 0, axis=1).sum())
+    # NaN marks the points without an ideal hadron gas: check that they are exactly the
+    # points where a meson's chemical potential |Q muQ + S muS| reaches its mass
+    mesons = np.array([(m, q, s) for (b, s, q), m in pdg_mesons()])
+    condensed = np.array(
+        [np.any(np.abs(mesons[:, 1] * r[1] + mesons[:, 2] * r[2]) >= mesons[:, 0]) for r in g]
+    )
+    grad_nan = ~np.isfinite(g[:, 4:]).all(axis=1)
+    ce_nan = ~np.isfinite(ce[:, 4:9]).all(axis=1)
+    if np.any(condensed & ~grad_nan) or np.any(condensed & ~ce_nan):
+        raise CheckFailed("a point where a meson is condensed has coefficients (expected NaN)")
+    grad_failed = int((grad_nan & ~condensed).sum())
+    ce_failed = int((ce_nan & ~condensed).sum())
+    ok = ~grad_nan
+    if not ok.any():
+        raise CheckFailed("no generator point with coefficients")
+    diff = np.abs(g[ok, 4:] - shipped[ok, 4:]).max(axis=0) / np.abs(shipped[ok, 4:]).max(axis=0)
     result = {
         "points": int(len(g)),
         "seconds": seconds,
+        "points_compared": int(ok.sum()),
         "largest_difference_over_column_scale": [float(x) for x in diff],
+        "points_with_a_condensed_meson": int(condensed.sum()),
+        "grad_points_without_solution": grad_failed,
         "chapman_enskog_points_without_solution": ce_failed,
     }
     names = [
@@ -486,14 +523,15 @@ def check_generator(name, check, settings, check_dir, bins, threads, capped):
         "A_q_s",
     ]
     lines = [
-        f"{len(g)} points, every one a point of the shipped table. Largest |generated - shipped| over the "
-        "largest |shipped| of each column:",
+        f"{len(g)} points, every one a point of the shipped table; {int(condensed.sum())} of them have a meson whose "
+        "chemical potential reaches its mass and are NaN in both tables, as they should be. At the other "
+        f"{int(ok.sum())}, the largest |generated - shipped| over the largest |shipped| of each column:",
         "",
         "| " + " | ".join(names) + " |",
         "|" + "---|" * len(names),
         "| " + " | ".join(f"{x:.1e}" for x in diff) + " |",
         "",
-        f"Chapman-Enskog bulk: no solution at {ce_failed} of {len(g)} points (coefficients set to 0 there).",
+        f"No solution (NaN) elsewhere: Grad {grad_failed}, Chapman-Enskog bulk {ce_failed} points.",
     ]
     return result, "\n".join(lines) + "\n"
 

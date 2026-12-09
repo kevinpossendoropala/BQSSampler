@@ -29,19 +29,28 @@ find_package(OpenMP)
 # the sin(theta)=sqrt(1-costheta^2) clamp. -funsafe-math-optimizations can also
 # perturb the rejection-sampling weights. -fno-math-errno keeps math calls errno-free
 # (most of the vectorization benefit) without breaking IEEE NaN/Inf handling.
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3 -march=native -fno-math-errno -pipe -Wall -Wextra -pedantic")
+#
+# BQSSAMPLER_ARCH is the value given to -march. The default, native, tunes the build
+# to the machine that compiles it; a binary that must run on other machines (CI,
+# a cluster with mixed nodes) needs a common target such as x86-64-v3.
+set(BQSSAMPLER_ARCH "native" CACHE STRING "Target CPU, passed to -march")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3 -march=${BQSSAMPLER_ARCH} -fno-math-errno -pipe -Wall -Wextra -pedantic")
 
 # Link-time optimization via CMake's IPO machinery instead of a bare -flto in
 # CMAKE_CXX_FLAGS. This makes CMake archive static libraries with the compiler's
 # plugin-aware gcc-ar/gcc-ranlib, so LTO symbols are written to the archive index
 # and the final link resolves them. A plugin-unaware `ar` (e.g. some conda
 # binutils) otherwise produces an empty index -> "undefined reference" at link.
-include(CheckIPOSupported)
-check_ipo_supported(RESULT ipo_supported OUTPUT ipo_error)
-if(ipo_supported)
-    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
-else()
-    message(WARNING "IPO/LTO not supported, building without it: ${ipo_error}")
+# BQSSAMPLER_LTO=OFF builds without it (coverage measurement needs that).
+option(BQSSAMPLER_LTO "Link-time optimization, if the compiler supports it" ON)
+if(BQSSAMPLER_LTO)
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT ipo_supported OUTPUT ipo_error)
+    if(ipo_supported)
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+    else()
+        message(WARNING "IPO/LTO not supported, building without it: ${ipo_error}")
+    endif()
 endif()
 
 

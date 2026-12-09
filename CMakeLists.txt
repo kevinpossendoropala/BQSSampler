@@ -140,3 +140,14 @@ install(FILES
     "${CMAKE_CURRENT_BINARY_DIR}/BQSSamplerConfigVersion.cmake"
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/BQSSampler
 )
+
+# -----------------------------
+# Tests (off by default): BQSSAMPLER_TESTING=ON also builds the analytical
+# Cooper-Frye code (ana) and the delta-f table generator (build_df_coeff) against
+# the same sampler_core, and registers the tests with CTest. See tests/README.md.
+# -----------------------------
+option(BQSSAMPLER_TESTING "Build the tests and register them with CTest" OFF)
+if(BQSSAMPLER_TESTING)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

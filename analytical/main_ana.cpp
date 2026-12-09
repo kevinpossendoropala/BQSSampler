@@ -1,8 +1,5 @@
 // main_ana.cpp
-// Analytical Cooper-Frye integrator: what the sampler's regular (unconstrained)
-// sampling should produce on a freeze-out surface. It reads the same config keys,
-// surface file, particle list, hadron gas and delta-f tables as the sampler, through
-// the same classes; the integral itself is independent of the sampler's code.
+// Analytical Cooper-Frye integrator
 //
 //   options.h        the config keys
 //   geometry.h       4-vectors and contractions (Milne or cartesian)

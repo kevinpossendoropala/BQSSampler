@@ -58,7 +58,7 @@ surfaces:
     eos_column: "false"
 
 grad_table:
-  sha256: 3c9187d8d11482c56c1ce8ca6e9ff3341bce991912bbf5c0dad17e982e44c9e8
+  sha256: 78380e6b99f67bffd8d53fc66e1521bf9df4f350896a5184de3192bc18ddf4e2
 
 # The generator's grid: every point is a point of the shipped table (whose steps are
 # 0.004 GeV in T and 2/15 GeV in each mu), so the two can be compared point by point.

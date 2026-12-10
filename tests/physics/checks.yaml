@@ -42,6 +42,8 @@ defaults:
   capped:
     samples: 2
     analytical: {n_pT: "5", n_phi: "4", n_eta_trap: "4", pids: "211 2212"}
+    # 3,773 points instead of 38,192: enough for coverage, which builds without optimisation
+    generator: {muB: [-2.0, 2.0, 7], muQ: [-2.0, 2.0, 7], muS: [-2.0, 2.0, 7]}
 
 surfaces:
   # One Pb+Pb 5.02 TeV event (2+1D, TRENTo+ICCING, B/S/Q) evolved by CCAKE with B/S/Q

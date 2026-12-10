@@ -164,7 +164,7 @@ def tables_dir(kind, settings, check_dir, bins):
     if not (d / "grad_coeffs.dat").exists():
         (d / "grad_coeffs.dat").symlink_to(grad)
     if kind == "ce":
-        gen = run_generator(settings["generator"], check_dir / "generator", bins)
+        gen = run_generator(settings["generator"], settings["generator_dir"], bins)
         label = settings["generator"]["charge_label"]
         for name in (f"grad_coeffs_{label}.dat", f"ce_coeffs_{label}.dat"):
             if not (d / name).exists():
@@ -459,7 +459,7 @@ def check_conserved(name, check, settings, check_dir, bins, threads, capped):
 def check_generator(name, check, settings, check_dir, bins, threads, capped):
     spec = settings["generator"]
     t0 = time.time()
-    gen = run_generator(spec, check_dir / "generator", bins, threads)
+    gen = run_generator(spec, settings["generator_dir"], bins, threads)
     seconds = time.time() - t0
     label = spec["charge_label"]
     g = np.loadtxt(gen / f"grad_coeffs_{label}.dat", comments="#")
@@ -582,6 +582,16 @@ def main(argv=None):
     work = pathlib.Path(args.work).resolve()
     work.mkdir(parents=True, exist_ok=True)
     prov = provenance(bins)
+    # One generator run per call, shared by the checks that need its tables; --capped
+    # (coverage, without optimisation) uses the smaller grid of defaults.capped.generator.
+    if args.capped:
+        settings["generator"] = {
+            **settings["generator"],
+            **settings["defaults"]["capped"]["generator"],
+        }
+    settings["generator_dir"] = work / ("_generator_capped" if args.capped else "_generator")
+    if settings["generator_dir"].exists():
+        shutil.rmtree(settings["generator_dir"])
 
     report = [f"## BQSSampler physics checks{' (capped)' if args.capped else ''}", ""]
     failed = []

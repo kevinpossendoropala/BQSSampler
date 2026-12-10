@@ -26,7 +26,7 @@ jobs:
   coverage:
     name: coverage
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90  # GitHub's machines differ in speed: one capped run took 20 min, another 4x longer
     permissions:
       contents: read
       id-token: write  # lets the upload prove where it comes from; no stored secret needed

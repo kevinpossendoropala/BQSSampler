@@ -69,11 +69,15 @@ jobs:
           python3 tests/physics/run_check.py --bin build --work "$RUNNER_TEMP/capped" \
             --threads "$(nproc)" --all --capped --report "$GITHUB_STEP_SUMMARY"
 
+      # The delta-f integrals of the generator check execute some lines more than 2^32
+      # times, gcovr's default limit for a believable count; 2^40 still catches a corrupted
+      # counter (those come out near 2^64).
       - name: Coverage report
         run: |
           gcovr --root . --object-directory build \
             --filter 'src/' --filter 'include/' --filter 'analytical/' --filter 'deltaf_coeff_generator/' \
             --gcov-executable gcov-13 --exclude-throw-branches \
+            --gcov-suspicious-hits-threshold 1099511627776 \
             --txt coverage.txt --cobertura coverage.xml --html coverage.html
           {
             echo "## Coverage"
